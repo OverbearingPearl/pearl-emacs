@@ -1,15 +1,20 @@
-[package]
-name = "pearl-emacs"
-description = "Emacs's text-editing keys as a state machine, with a table the host can rewrite"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-repository.workspace = true
-authors.workspace = true
+[workspace]
+resolver = "2"
+members = ["crates/*"]
 
-[dependencies]
-pearl-text = { path = "../pearl-text", version = "0.1.0" }
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/OverbearingPearl/pearl-emacs"
+authors = ["OverbearingPearl"]
 
-[dev-dependencies]
-rstest.workspace = true
+[workspace.dependencies]
+pearl-text = { git = "https://github.com/OverbearingPearl/pearl-text.git", version = "0.1.0" }
+rstest = "0.26"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
