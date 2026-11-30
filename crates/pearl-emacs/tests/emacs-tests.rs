@@ -219,3 +219,23 @@ fn given_the_emacs_help_when_it_is_read_then_it_names_the_keys_this_editor_answe
         "a row has no sentence"
     );
 }
+
+#[rstest]
+fn given_a_kill_that_was_taken_back_when_it_is_put_forward_again_then_the_words_go_away_again() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("keep\ntake");
+    buffer.set_caret(5);
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
+    assert_eq!(buffer.text(), "keep\n");
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "keep\ntake", "the undo did not take it back");
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('_').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        buffer.text(),
+        "keep\n",
+        "putting the kill forward again did nothing"
+    );
+}

@@ -5,7 +5,8 @@
 //! the mark, and one undo. What it is, is complete about the difference
 //! between an editor and a text field: `C-k` kills into a ring the same
 //! editor puts back with `C-y`, `C-Space` plants a mark the next kill takes,
-//! and `C-/` walks the undo stack the buffer keeps.
+//! and `C-/` walks the undo stack the buffer keeps, with `M-_` to put back
+//! what an undo took away.
 //!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
@@ -117,6 +118,7 @@ pub fn map() -> KeyMap {
         (Key::ch(' ').ctrl(), Command::Mark),
         (Key::ch('/').ctrl(), Command::Undo),
         (Key::ch('_').ctrl(), Command::Undo),
+        (Key::ch('_').alt(), Command::Redo),
         (Key::escape(), Command::Cancel),
         (Key::ch('g').ctrl(), Command::Cancel),
     ] {
@@ -168,6 +170,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-o", "open a line above, the caret staying where it is"),
         ("M-<|M->", "the start and the end of the draft"),
         ("C-/", "undo"),
+        ("M-_", "put back what undo took"),
         ("C-Space", "plant the mark"),
         (
             "C-j",
