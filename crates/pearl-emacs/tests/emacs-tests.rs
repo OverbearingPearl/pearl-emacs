@@ -382,3 +382,72 @@ fn given_an_argument_of_zero_when_c_k_arrives_then_the_words_to_the_lines_start_
         "C-0 C-k did not take the words back to the start of the line"
     );
 }
+
+#[rstest]
+fn given_two_lines_when_meta_caret_arrives_then_the_break_is_one_space() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('^').alt());
+    assert_eq!(buffer.text(), "one two");
+}
+
+#[rstest]
+fn given_a_word_under_the_caret_when_meta_u_arrives_then_it_is_upper_case() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('u').alt());
+    assert_eq!(buffer.text(), "ONE two");
+    assert_eq!(buffer.caret(), 3, "M-u did not move past the word");
+}
+
+#[rstest]
+fn given_an_upper_case_word_when_meta_l_arrives_then_it_is_lower_case() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("ONE two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('l').alt());
+    assert_eq!(buffer.text(), "one two");
+}
+
+#[rstest]
+fn given_a_lower_case_word_when_meta_c_arrives_then_its_first_letter_is_capital() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('c').alt());
+    assert_eq!(buffer.text(), "One two");
+}
+
+#[rstest]
+fn given_the_whole_draft_when_control_x_h_arrives_then_it_is_all_selected() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    for key in [
+        Key::ch('x').ctrl(),
+        Key::ch('h'),
+    ] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.selection(), Some((0, 7)));
+}
+
+#[rstest]
+fn given_a_mark_when_control_x_control_x_arrives_then_the_two_ends_change_places() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    buffer.toggle_mark();
+    buffer.last();
+    assert_eq!(buffer.selection(), Some((0, 7)));
+    for key in [
+        Key::ch('x').ctrl(),
+        Key::ch('x').ctrl(),
+    ] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.caret(), 0, "the caret did not go to the mark");
+    assert_eq!(buffer.selection(), Some((0, 7)));
+}

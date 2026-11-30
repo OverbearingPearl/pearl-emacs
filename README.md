@@ -15,6 +15,11 @@ number that repeats the next command -- `C-u 3 C-d` deletes three characters,
 The buffer it edits is `pearl-text`'s; the terminal that shows it belongs to
 whoever drives this crate.
 
+Three keys of emacs's own live here and not in `pearl-text`: `M-u`,
+`M-l` and `M-c` turn a word's case over and step past it, `M-^` joins the
+line above onto this one, and `C-x h` marks the whole draft while
+`C-x C-x` trades the two ends of a mark.
+
 ## Versions
 
 `0.1.0` is the first release, and the shape is meant to hold. A `0.1.x`

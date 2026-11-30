@@ -104,7 +104,7 @@ dependencies = [
 [[package]]
 name = "pearl-text"
 version = "0.1.0"
-source = "git+https://github.com/OverbearingPearl/pearl-text.git#1627d5d9b8519909af6dba8aad6f8bff8f0fb983"
+source = "git+https://github.com/OverbearingPearl/pearl-text.git#209ff297fc63c40de2640b97cac6b7d2ca5b3cad"
 
 [[package]]
 name = "pin-project-lite"

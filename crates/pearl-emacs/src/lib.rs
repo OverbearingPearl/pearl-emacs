@@ -151,6 +151,12 @@ impl Emacs {
         if let Some(outcome) = self.argument(key) {
             return outcome;
         }
+        // The verbs and the two `C-x` chords that the buffer's vocabulary
+        // has no name for: emacs's case changes, the join, the whole draft's
+        // mark, and the two ends of a mark trading places.
+        if let Some(outcome) = self.own(key, buffer) {
+            return outcome;
+        }
         if let Some(command) = map.on(key) {
             return self.run(command, buffer);
         }
@@ -161,6 +167,89 @@ impl Emacs {
             }
             _ => Outcome::Ignored,
         }
+    }
+
+    /// The keys emacs answers that the buffer's vocabulary does not name:
+    /// `M-u`, `M-l` and `M-c` turn a word's case over and step past it,
+    /// `M-^` joins the line above, and the two `C-x` chords that take the
+    /// whole draft or swap the ends of a mark.
+    fn own(&mut self, key: Key, buffer: &mut Buffer) -> Option<Outcome> {
+        if !key.alt || key.ctrl {
+            return None;
+        }
+        match key.code {
+            Code::Char(c @ ('u' | 'l' | 'c')) if !key.shift => {
+                Some(self.case(c, buffer))
+            }
+            Code::Char('^') => Some(self.join_up(buffer)),
+            _ => None,
+        }
+    }
+
+    /// `M-u`, `M-l`, `M-c`: the word at or after the caret changes case, and
+    /// the caret moves past it. A count repeats it, as emacs's argument does.
+    fn case(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
+        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let mut outcome = Outcome::Ignored;
+        for _ in 0..times {
+            let chars: Vec<char> = buffer.text().chars().collect();
+            let mut from = buffer.caret();
+            while from < chars.len() && !is_word(chars[from]) {
+                from += 1;
+            }
+            let mut to = from;
+            while to < chars.len() && is_word(chars[to]) {
+                to += 1;
+            }
+            if from == to {
+                break;
+            }
+            let word: String = chars[from..to].iter().collect();
+            let turned = match which {
+                'u' => word.to_uppercase(),
+                'l' => word.to_lowercase(),
+                _ => {
+                    let mut letters = word.chars();
+                    match letters.next() {
+                        Some(first) => {
+                            first.to_uppercase().collect::<String>()
+                                + &letters.as_str().to_lowercase()
+                        }
+                        None => String::new(),
+                    }
+                }
+            };
+            buffer.cut(from, to);
+            buffer.set_caret(from);
+            buffer.insert(&turned);
+            buffer.set_caret(to);
+            outcome = Outcome::Handled;
+        }
+        outcome
+    }
+
+    /// `M-^`: the blanks and breaks before the caret become one space, so the
+    /// line above and this one are one line again.
+    fn join_up(&mut self, buffer: &mut Buffer) -> Outcome {
+        let caret = buffer.caret();
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let mut start = caret;
+        while start > 0 && (chars[start - 1] == ' ' || chars[start - 1] == '\t') {
+            start -= 1;
+        }
+        if start == 0 || chars[start - 1] != '\n' {
+            return Outcome::Ignored;
+        }
+        let mut from = start;
+        while from > 0 && (chars[from - 1] == '\n' || chars[from - 1] == ' ' || chars[from - 1] == '\t') {
+            from -= 1;
+        }
+        let space = if from > 0 { " " } else { "" };
+        buffer.cut(from, caret);
+        buffer.set_caret(from);
+        buffer.insert(space);
+        buffer.set_caret(from + space.chars().count());
+        Outcome::Handled
     }
 
     /// The keys behind `C-x`: beginning a macro, ending one, playing one. A
@@ -186,6 +275,22 @@ impl Emacs {
             Code::Char('e') => {
                 let keys = self.last.clone();
                 self.replay(&keys, buffer, map)
+            }
+            Code::Char('h') | Code::Char('H') => {
+                // The whole draft, from its first letter to its last.
+                buffer.set_caret(0);
+                buffer.set_mark(0);
+                buffer.last();
+                Outcome::Handled
+            }
+            Code::Char('x') | Code::Char('X') if key.ctrl => {
+                // C-x C-x: the caret and the mark trade places, which is how a
+                // hand goes back to what it marked.
+                let mark = buffer.mark().unwrap_or(buffer.caret());
+                let caret = buffer.caret();
+                buffer.set_caret(mark);
+                buffer.set_mark(caret);
+                Outcome::Handled
             }
             _ => Outcome::Ignored,
         }
@@ -309,6 +414,12 @@ impl Emacs {
 }
 
 /// Emacs's default table.
+/// What emacs means by a word when it turns a case over: letters, digits and
+/// underscores. Punctuation is its own word, as in vim.
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
 pub fn map() -> KeyMap {
     let mut map = KeyMap::new();
     for (key, command) in [
@@ -384,6 +495,8 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "one character forward and back, one line down and up",
         ),
         ("M-f|M-b", "one word forward and back"),
+        ("M-u|M-l|M-c", "upper case, lower case, and a capital first letter"),
+        ("M-^", "join the line above onto this one"),
         (
             "C-k|C-y",
             "kill to the end of the line, and put what was killed back",
@@ -402,6 +515,8 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-x (|C-x )", "begin and end a keyboard macro"),
         ("C-x e", "play the last keyboard macro"),
         ("C-Space", "plant the mark"),
+        ("C-x h", "mark the whole draft"),
+        ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
         (
             "C-j",
             "break the line, where the terminal tells it from C-m",
