@@ -22,7 +22,15 @@ ci_tools_bin() {
     if [ ! -x "$bin" ]; then
         bin="$suite/tools/target/debug/ci-tools"
     fi
-    if [ ! -x "$bin" ]; then
+    # Rebuild when the tool's own sources are newer than the binary. A binary
+    # that is merely present runs the rules it was built with and says nothing,
+    # so a change to a check is invisible until something deletes it -- and the
+    # suite has no project of its own to notice.
+    local stale=""
+    if [ -x "$bin" ]; then
+        stale="$(find "$suite/tools/src" "$suite/tools/Cargo.toml" -newer "$bin" 2>/dev/null | head -1)"
+    fi
+    if [ ! -x "$bin" ] || [ -n "$stale" ]; then
         (cd "$suite/tools" && cargo build --quiet >&2) || return 1
         bin="$suite/tools/target/debug/ci-tools"
     fi

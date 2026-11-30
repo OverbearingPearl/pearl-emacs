@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 13-msrv: rust-version is at or above the suite floor
+# 13-msrv: rust-version is at or above the repository floor
 set -euo pipefail
 if [ "${1:-}" = "--meta" ]; then
-    printf '%s\t%s\t%s\t%s\n' "msrv" "global" "main business" "rust-version is at or above the suite floor"
+    printf '%s\t%s\t%s\t%s\n' "msrv" "global" "main business" "rust-version is at or above the repository floor"
     exit 0
 fi
 TOOLS=""; ROOT="."; SUITE="ci"; FILES=()

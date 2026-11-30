@@ -32,7 +32,7 @@ pub fn dispatch(
         "naming" => naming(cfg, root, &files),
         "test-suffix" => test_suffix(cfg, root, &files),
         "dependency-direction" => dependency_direction(cfg, root),
-        "msrv" => msrv(cfg, root),
+        "msrv" => msrv(cfg, root, suite),
         "edition" => edition(cfg, root),
         "text-hygiene" => text_hygiene(cfg, root, &files),
         "policy" => policy(cfg, root),
@@ -407,17 +407,31 @@ fn dependency_direction(cfg: &Config, root: &Path) -> Vec<Finding> {
 
 // --- 13 msrv --------------------------------------------------------------
 
-fn msrv(cfg: &Config, root: &Path) -> Vec<Finding> {
+fn msrv(cfg: &Config, root: &Path, suite: &Path) -> Vec<Finding> {
     let mut out = Vec::new();
     let floor = parse_ver(&cfg.msrv);
+    // The suite is judged by its own floor. `ci/` is a subtree with manifests
+    // of its own, and a project needing a newer compiler than the suite is not
+    // a fact about the suite: `ci/tools` is built by the suite, not by the
+    // repository's build.
+    let inside_suite = |f: &str| {
+        let rel = suite
+            .strip_prefix(root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        !rel.is_empty() && (f == rel || f.starts_with(&format!("{rel}/")))
+    };
     for (f, v) in manifests(root) {
+        if inside_suite(&f) {
+            continue;
+        }
         if let Some(rv) = v.get("package").and_then(|p| p.get("rust-version")).and_then(|x| x.as_str()) {
             if parse_ver(rv) < floor {
                 out.push(Finding::error(
                     "msrv",
                     &f,
                     1,
-                    format!("rust-version {rv} is below the suite floor {}", cfg.msrv),
+                    format!("rust-version {rv} is below this repository's floor {}", cfg.msrv),
                 ));
             }
         }
