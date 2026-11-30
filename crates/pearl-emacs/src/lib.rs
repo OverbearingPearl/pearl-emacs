@@ -107,6 +107,12 @@ pub struct Emacs {
     last: Vec<Key>,
     /// How deep a replay may nest. A macro that plays itself is a hang.
     depth: usize,
+    /// The number `C-u` and the digit keys took, which repeats the next
+    /// command. `None` is no argument, which is once.
+    argument: Option<usize>,
+    /// Whether digits are still arriving, so `C-3` starts a number and a
+    /// digit after it adds to it.
+    digits: bool,
 }
 
 /// How deep a replay may nest. A macro that plays itself is a hang, and a
@@ -141,6 +147,9 @@ impl Emacs {
         if key.code == Code::Char('x') && key.ctrl && !key.alt {
             self.pending = Some('x');
             return Outcome::Handled;
+        }
+        if let Some(outcome) = self.argument(key) {
+            return outcome;
         }
         if let Some(command) = map.on(key) {
             return self.run(command, buffer);
@@ -182,6 +191,35 @@ impl Emacs {
         }
     }
 
+    /// `C-u` and the digits take a number, which is how emacs says "this
+    /// many times". `C-u` alone is four, each further `C-u` multiplies it by
+    /// four, and a digit either starts the number or adds to it.
+    fn argument(&mut self, key: Key) -> Option<Outcome> {
+        match key.code {
+            Code::Char('u') if key.ctrl && !key.alt => {
+                self.argument = Some(self.argument.map_or(4, |value| value * 4));
+                self.digits = false;
+                Some(Outcome::Handled)
+            }
+            Code::Char(digit @ '0'..='9')
+                if key.ctrl != key.alt || (self.argument.is_some() && !key.alt) =>
+            {
+                let value = digit.to_digit(10).unwrap_or(0) as usize;
+                self.argument = Some(if self.digits {
+                    self.argument
+                        .unwrap_or(0)
+                        .saturating_mul(10)
+                        .saturating_add(value)
+                } else {
+                    value
+                });
+                self.digits = true;
+                Some(Outcome::Handled)
+            }
+            _ => None,
+        }
+    }
+
     fn replay(&mut self, keys: &[Key], buffer: &mut Buffer, map: &KeyMap) -> Outcome {
         if self.depth >= REPLAY_LIMIT {
             return Outcome::Ignored;
@@ -204,7 +242,29 @@ impl Emacs {
         self.recording.as_ref().map(Vec::len)
     }
 
+    /// A number before a command repeats it, which is the whole of emacs's
+    /// numeric argument that this editor needs. An argument of zero asks a
+    /// kill for the other direction: `C-0 C-k` takes the words back to the
+    /// start of the line, which is where the old `C-u` binding went.
     fn run(&mut self, command: Command, buffer: &mut Buffer) -> Outcome {
+        let times = self.argument.take().unwrap_or(1);
+        self.digits = false;
+        let command = if times == 0 && command == Command::KillToLineEnd {
+            Command::KillToLineStart
+        } else {
+            command
+        };
+        let mut outcome = Outcome::Ignored;
+        for _ in 0..times.max(1) {
+            outcome = self.run_once(command, buffer);
+            if matches!(outcome, Outcome::Host(_)) || matches!(outcome, Outcome::Ignored) {
+                break;
+            }
+        }
+        outcome
+    }
+
+    fn run_once(&mut self, command: Command, buffer: &mut Buffer) -> Outcome {
         match command {
             Command::Submit | Command::Leave | Command::Cancel => Outcome::Host(command),
             Command::Yank => {
@@ -270,7 +330,7 @@ pub fn map() -> KeyMap {
         (Key::ch('f').alt(), Command::WordRight),
         (Key::ch('d').ctrl(), Command::Delete),
         (Key::ch('k').ctrl(), Command::KillToLineEnd),
-        (Key::ch('u').ctrl(), Command::KillToLineStart),
+
         (Key::ch('w').ctrl(), Command::KillSelection),
         (Key::ch('w').alt(), Command::CopySelection),
         (Key::ch('y').ctrl(), Command::Yank),
@@ -331,7 +391,8 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("M-y", "put back the kill before the one just put back"),
         ("C-w|M-w", "cut and copy the marked words"),
         ("M-d|M-\u{232b}", "kill the next word and the word behind"),
-        ("C-u", "cut back to the start of the line"),
+        ("C-u|C-3", "a number: do the next command that many times"),
+        ("C-0 C-k", "kill back to the start of the line"),
         ("C-d", "delete the character under the caret"),
         ("C-t", "swap the two characters at the caret"),
         ("C-o", "open a line above, the caret staying where it is"),

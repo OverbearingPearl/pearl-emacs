@@ -337,3 +337,48 @@ fn given_a_yank_when_another_command_comes_between_then_m_y_does_nothing() {
     );
     assert_eq!(buffer.text(), before);
 }
+
+#[rstest]
+fn given_c_u_and_a_number_when_a_delete_arrives_then_that_many_characters_go() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("abcdef");
+    buffer.first();
+    for key in [Key::ch('u').ctrl(), Key::ch('3')] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    emacs.handle(Key::ch('d').ctrl(), &mut buffer, &map());
+    assert_eq!(
+        buffer.text(),
+        "def",
+        "the argument did not repeat the delete three times"
+    );
+}
+
+#[rstest]
+fn given_c_u_alone_when_a_motion_arrives_then_it_moves_four() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("abcdefgh");
+    buffer.first();
+    for key in [Key::ch('u').ctrl(), Key::ch('f').ctrl()] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    assert_eq!(buffer.caret(), 4, "C-u alone is emacs's four");
+}
+
+#[rstest]
+fn given_an_argument_of_zero_when_c_k_arrives_then_the_words_to_the_lines_start_go() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    // C-0 C-k is emacs's way of killing backwards: a kill with no count.
+    for key in [
+        Key::ch('0').ctrl(),
+        Key::ch('k').ctrl(),
+    ] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    assert_eq!(
+        buffer.text(),
+        "",
+        "C-0 C-k did not take the words back to the start of the line"
+    );
+}
