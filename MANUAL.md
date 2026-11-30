@@ -103,9 +103,15 @@ crates are ignored). `vendor` may depend only on `vendor`. This is the rule
 that reaches vendored code.
 
 ### 13-msrv
-A crate's `rust-version` is at or above the suite floor (`msrv`, default
-1.85). A crate that declares an older floor fails rather than lowering the
-suite's.
+A crate's `rust-version` is at or above the repository's floor (`msrv`,
+default: the suite's 1.85). A crate that declares an older floor fails rather
+than lowering it.
+
+A repository may raise its floor in `config/ci.toml` when its dependencies ask
+for more than the suite does -- a program that pulls in a crate needing a newer
+compiler, for instance. The `msrv` job compiles with that same number, so the
+declaration and the compiler agree. The suite's own manifests under `ci/` are
+not checked against it: they are built by the suite, not by the repository.
 
 ### 14-edition
 A crate's `edition` equals the configured `edition` (default 2024). One edition
