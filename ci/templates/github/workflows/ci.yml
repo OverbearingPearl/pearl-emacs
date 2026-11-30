@@ -57,6 +57,42 @@ jobs:
           smtp-pass: ${{ secrets.SMTP_PASS }}
           to: ${{ secrets.NOTIFY_EMAIL }}
 
+  # The floor is a promise about a compiler nobody develops on. The `msrv`
+  # check reads the declaration; this job compiles with it, which is the only
+  # way the promise can go stale loudly. The version comes from the suite's
+  # config, so a project that raises its floor raises this job with it.
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - id: floor
+        shell: bash
+        run: |
+          floor="$(ci/config-export.sh | sed -n "s/^CI_MSRV='\(.*\)'$/\1/p")"
+          if [ -z "$floor" ]; then
+            echo "the suite's config names no msrv" >&2
+            exit 1
+          fi
+          echo "version=${floor}.0" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.floor.outputs.version }}
+      # --locked builds the versions a release will be built from. Without it
+      # the older cargo re-resolves down to whatever still compiles, and the
+      # dependency that raised the floor is hidden rather than reported.
+      - shell: bash
+        run: cargo check --workspace --all-targets --locked
+      - if: failure()
+        uses: ./.github/actions/notify-failure
+        with:
+          stage: msrv
+          smtp-host: ${{ secrets.SMTP_HOST }}
+          smtp-port: ${{ secrets.SMTP_PORT }}
+          smtp-user: ${{ secrets.SMTP_USER }}
+          smtp-pass: ${{ secrets.SMTP_PASS }}
+          to: ${{ secrets.NOTIFY_EMAIL }}
+
   # Windows runs the same suites apart. Process creation there costs seconds
   # where the other platforms spend milliseconds, so a suite of shell stories
   # is spread over jobs instead of run in a row. The members come from the
