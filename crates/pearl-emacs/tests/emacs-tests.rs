@@ -284,3 +284,56 @@ fn given_a_macro_that_ends_in_a_host_command_when_it_is_played_then_the_macro_st
         "the macro ran past a command meant for the host"
     );
 }
+
+#[rstest]
+fn given_two_kills_when_the_second_is_yanked_and_popped_then_the_first_comes_back() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    // C-k kills "two" from the end of the second line; C-p is a motion, so
+    // the next kill is a kill of its own rather than a piece of that one.
+    for key in [
+        Key::ch('a').ctrl(),
+        Key::ch('k').ctrl(),
+        Key::ch('p').ctrl(),
+        Key::ch('k').ctrl(),
+    ] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    assert_eq!(
+        buffer.text(),
+        "\n",
+        "the two kills did not leave the break between the lines"
+    );
+
+    // C-y puts the newest kill back, M-y walks to the one before it.
+    for key in [Key::ch('y').ctrl(), Key::ch('y').alt()] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    assert_eq!(
+        buffer.text(),
+        "two\n",
+        "M-y did not put the older kill where the yank went"
+    );
+}
+
+#[rstest]
+fn given_a_yank_when_another_command_comes_between_then_m_y_does_nothing() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    // M-d kills "one", C-y puts it back, C-a is not a yank.
+    buffer.first();
+    for key in [
+        Key::ch('d').alt(),
+        Key::ch('y').ctrl(),
+        Key::ch('a').ctrl(),
+    ] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    let before = buffer.text().to_string();
+    assert_eq!(
+        emacs.handle(Key::ch('y').alt(), &mut buffer, &map()),
+        Outcome::Ignored,
+        "M-y popped a ring after a command that was not a yank"
+    );
+    assert_eq!(buffer.text(), before);
+}
