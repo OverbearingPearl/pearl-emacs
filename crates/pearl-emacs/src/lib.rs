@@ -8,6 +8,12 @@
 //! and `C-/` walks the undo stack the buffer keeps, with `M-_` to put back
 //! what an undo took away.
 //!
+//! `C-x (` begins a keyboard macro, `C-x )` ends it, and `C-x e` plays it
+//! back. A macro is the keys, not the commands, so it replays through the
+//! same door the hand came in by -- and a replay stops where a key produces
+//! a command meant for the host, because a macro that submits a task is a
+//! task nobody asked for.
+//!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
 //! back to the host instead of editing.
@@ -23,7 +29,19 @@ pub struct Emacs {
     /// same text, which is how `C-k C-k C-y` pastes two lines: the ring is
     /// replaced by any command that is not a kill.
     killing: bool,
+    /// A chord waiting for the key that finishes it: `C-x` is one.
+    pending: Option<char>,
+    /// The keys typed since `C-x (`, when a macro is being recorded.
+    recording: Option<Vec<Key>>,
+    /// The keys of the last finished macro, which `C-x e` plays.
+    last: Vec<Key>,
+    /// How deep a replay may nest. A macro that plays itself is a hang.
+    depth: usize,
 }
+
+/// How deep a replay may nest. A macro that plays itself is a hang, and a
+/// stack the human did not ask for.
+const REPLAY_LIMIT: usize = 32;
 
 impl Emacs {
     pub fn new() -> Self {
@@ -39,6 +57,16 @@ impl Emacs {
     /// over the default; a printable character the table says nothing about
     /// is text, which is what makes `C-a` a motion and `a` a letter.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        if let Some(keys) = self.recording.as_mut() {
+            keys.push(key);
+        }
+        if self.pending.take() == Some('x') {
+            return self.control_x(key, buffer, map);
+        }
+        if key.code == Code::Char('x') && key.ctrl && !key.alt {
+            self.pending = Some('x');
+            return Outcome::Handled;
+        }
         if let Some(command) = map.on(key) {
             return self.run(command, buffer);
         }
@@ -49,6 +77,56 @@ impl Emacs {
             }
             _ => Outcome::Ignored,
         }
+    }
+
+    /// The keys behind `C-x`: beginning a macro, ending one, playing one. A
+    /// macro is keys, not commands, so it replays through the same door the
+    /// hand came in by and a command meant for the host stops it.
+    fn control_x(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        match key.code {
+            Code::Char('(') => {
+                self.recording = Some(Vec::new());
+                Outcome::Handled
+            }
+            Code::Char(')') => {
+                let Some(mut keys) = self.recording.take() else {
+                    return Outcome::Ignored;
+                };
+                // The two keys that ended the macro were recorded as they
+                // arrived, like every other key: C-x and the bracket.
+                keys.pop();
+                keys.pop();
+                self.last = keys;
+                Outcome::Handled
+            }
+            Code::Char('e') => {
+                let keys = self.last.clone();
+                self.replay(&keys, buffer, map)
+            }
+            _ => Outcome::Ignored,
+        }
+    }
+
+    fn replay(&mut self, keys: &[Key], buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        if self.depth >= REPLAY_LIMIT {
+            return Outcome::Ignored;
+        }
+        self.depth += 1;
+        let mut outcome = Outcome::Ignored;
+        for key in keys {
+            outcome = self.handle(*key, buffer, map);
+            if matches!(outcome, Outcome::Host(_)) {
+                break;
+            }
+        }
+        self.depth -= 1;
+        outcome
+    }
+
+    /// The keys a macro recording would hold right now, for a host that wants
+    /// to say on the screen that it is recording.
+    pub fn recording(&self) -> Option<usize> {
+        self.recording.as_ref().map(Vec::len)
     }
 
     fn run(&mut self, command: Command, buffer: &mut Buffer) -> Outcome {
@@ -171,6 +249,8 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("M-<|M->", "the start and the end of the draft"),
         ("C-/", "undo"),
         ("M-_", "put back what undo took"),
+        ("C-x (|C-x )", "begin and end a keyboard macro"),
+        ("C-x e", "play the last keyboard macro"),
         ("C-Space", "plant the mark"),
         (
             "C-j",

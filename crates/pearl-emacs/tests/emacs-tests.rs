@@ -239,3 +239,48 @@ fn given_a_kill_that_was_taken_back_when_it_is_put_forward_again_then_the_words_
         "putting the kill forward again did nothing"
     );
 }
+
+#[rstest]
+fn given_a_macro_that_was_recorded_when_it_is_played_then_the_words_come_again() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one");
+    // C-x ( : start.  ! : a key worth repeating.  C-x ) : stop.
+    for key in [
+        Key::ch('x').ctrl(),
+        Key::ch('('),
+        Key::ch('!'),
+        Key::ch('x').ctrl(),
+        Key::ch(')'),
+    ] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    assert_eq!(buffer.text(), "one!");
+
+    for key in [Key::ch('x').ctrl(), Key::ch('e')] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    assert_eq!(buffer.text(), "one!!", "C-x e did not play the macro back");
+}
+
+#[rstest]
+fn given_a_macro_that_ends_in_a_host_command_when_it_is_played_then_the_macro_stops_there() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one");
+    for key in [Key::ch('x').ctrl(), Key::ch('('), Key::escape()] {
+        emacs.handle(key, &mut buffer, &map());
+    }
+    assert_eq!(
+        emacs.handle(Key::ch('x').ctrl(), &mut buffer, &map()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        emacs.handle(Key::ch(')'), &mut buffer, &map()),
+        Outcome::Handled
+    );
+    emacs.handle(Key::ch('x').ctrl(), &mut buffer, &map());
+    assert_eq!(
+        emacs.handle(Key::ch('e'), &mut buffer, &map()),
+        Outcome::Host(Command::Cancel),
+        "the macro ran past a command meant for the host"
+    );
+}
