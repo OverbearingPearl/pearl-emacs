@@ -108,6 +108,16 @@ another whole run to discover.
 `size` and `coverage` are reports: a number is information, not a verdict, and
 an empty report is a failure of the tool, not of the code.
 
+`msrv` is the one job that installs an older compiler: it reads the floor out
+of the suite's `config.toml` through `config-export.sh`, installs that
+`rustc`, and runs `cargo check --workspace --all-targets --locked`. The
+`msrv` check only reads the declaration in the manifest, so unless some job
+compiles with it, `rust-version` is a claim nothing tests: it goes stale the
+first time a dependency raises its own floor, and nothing says so. `--locked`
+is what keeps the job honest -- it builds the versions a release is built
+from, so a raised floor is reported instead of being re-resolved down to
+something older that still compiles.
+
 ## The checks
 
 There is no committed list. The table is generated from the files in
