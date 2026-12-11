@@ -284,9 +284,20 @@ impl Emacs {
         }
     }
 
-    /// `M-u`, `M-l`, `M-c`: the word at or after the caret changes case, and
-    /// the caret moves past it. A count repeats it, as emacs's argument does.
+    /// `M-u`, `M-l`, `M-c`: with a mark, change the case of the region; with
+    /// none, change the word at or after the caret and step past it. A count
+    /// repeats the word form, as emacs's argument does.
     fn case(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
+        if let Some((from, to)) = buffer.selection() {
+            let chars: Vec<char> = buffer.text().chars().collect();
+            let turned = turn_case(&chars[from..to].iter().collect::<String>(), which);
+            let end = from + turned.chars().count();
+            buffer.cut(from, to);
+            buffer.set_caret(from);
+            buffer.insert(&turned);
+            buffer.set_caret(end);
+            return Outcome::Handled;
+        }
         let times = std::mem::take(&mut self.argument).unwrap_or(1);
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
@@ -303,20 +314,7 @@ impl Emacs {
                 break;
             }
             let word: String = chars[from..to].iter().collect();
-            let turned = match which {
-                'u' => word.to_uppercase(),
-                'l' => word.to_lowercase(),
-                _ => {
-                    let mut letters = word.chars();
-                    match letters.next() {
-                        Some(first) => {
-                            first.to_uppercase().collect::<String>()
-                                + &letters.as_str().to_lowercase()
-                        }
-                        None => String::new(),
-                    }
-                }
-            };
+            let turned = turn_case(&word, which);
             buffer.cut(from, to);
             buffer.set_caret(from);
             buffer.insert(&turned);
@@ -890,6 +888,34 @@ impl Emacs {
     }
 }
 
+/// Turn the case of a stretch of text. `u` and `l` are whole-string; `c`
+/// capitalizes every word in it, so one word and a whole region take the
+/// same path. Characters with no case, and separators, are left alone.
+fn turn_case(text: &str, which: char) -> String {
+    match which {
+        'u' => text.to_uppercase(),
+        'l' => text.to_lowercase(),
+        _ => {
+            let mut out = String::new();
+            let mut at_start = true;
+            for c in text.chars() {
+                if is_word(c) {
+                    if at_start {
+                        out.extend(c.to_uppercase());
+                    } else {
+                        out.extend(c.to_lowercase());
+                    }
+                    at_start = false;
+                } else {
+                    out.push(c);
+                    at_start = true;
+                }
+            }
+            out
+        }
+    }
+}
+
 /// Emacs's default table.
 /// What emacs means by a word when it turns a case over: letters, digits and
 /// underscores. Punctuation is its own word, as in vim.
@@ -997,7 +1023,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "one character forward and back, one line down and up",
         ),
         ("M-f|M-b", "one word forward and back"),
-        ("M-u|M-l|M-c", "upper case, lower case, and a capital first letter"),
+        (
+            "M-u|M-l|M-c",
+            "upper, lower, or capitalize the region when marked, else the word",
+        ),
         ("M-t", "trade the word here with the next one"),
         ("M-^", "join the line above onto this one"),
         (

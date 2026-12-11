@@ -36,7 +36,8 @@ them, so an enhanced keyboard is needed for search; `unreachable()` says so in
 words a host can print.
 
 Three keys of emacs's own live here and not in `pearl-text`: `M-u`,
-`M-l` and `M-c` turn a word's case over and step past it, `M-t` trades a
+`M-l` and `M-c` turn a word's case over and step past it, or, when a mark
+is set, change the case of the whole region and consume it. `M-t` trades a
 word with the next one, `M-^` joins the line above onto this one, and
 `C-x h` marks the whole draft while `C-x C-x` trades the two ends of a
 mark and `C-x C-t` trades this line with the one above.

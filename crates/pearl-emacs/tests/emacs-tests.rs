@@ -806,3 +806,52 @@ fn given_a_substitution_being_typed_when_the_query_is_read_then_the_replacement_
     assert_eq!(query.text(), "one");
     assert_eq!(query.replacement(), Some("xxx"));
 }
+
+#[rstest]
+fn given_a_marked_region_when_uppercase_arrives_then_the_region_is_uppercased() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..7 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+    press(&mut emacs, &mut buffer, Key::ch('u').alt());
+    assert_eq!(buffer.text(), "ONE TWO three");
+    assert_eq!(buffer.selection(), None, "the region is consumed like a word");
+}
+
+#[rstest]
+fn given_a_marked_region_when_lowercase_arrives_then_the_region_is_lowercased() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("ONE TWO three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..7 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+    press(&mut emacs, &mut buffer, Key::ch('l').alt());
+    assert_eq!(buffer.text(), "one two three");
+}
+
+#[rstest]
+fn given_a_marked_region_when_capitalize_arrives_then_each_word_is_capitalized() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one TWO three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..7 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+    press(&mut emacs, &mut buffer, Key::ch('c').alt());
+    assert_eq!(buffer.text(), "One Two three");
+}
+
+#[rstest]
+fn given_no_region_when_uppercase_arrives_then_the_word_at_the_caret_is_still_uppercased() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('u').alt());
+    assert_eq!(buffer.text(), "one TWO", "the word-only path is unchanged");
+}
