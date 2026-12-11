@@ -451,3 +451,53 @@ fn given_a_mark_when_control_x_control_x_arrives_then_the_two_ends_change_places
     assert_eq!(buffer.caret(), 0, "the caret did not go to the mark");
     assert_eq!(buffer.selection(), Some((0, 7)));
 }
+
+#[rstest]
+fn given_two_words_when_meta_t_arrives_then_they_trade_places_and_the_caret_follows() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(4);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('t').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.text(), "one three two");
+    assert_eq!(buffer.caret(), 13, "the caret did not follow the moved word");
+}
+
+#[rstest]
+fn given_a_word_with_no_word_after_when_meta_t_arrives_then_nothing_changes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(4);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('t').alt()),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.text(), "one two");
+    assert_eq!(buffer.caret(), 4);
+}
+
+#[rstest]
+fn given_two_lines_when_control_x_control_t_arrives_then_they_trade_places() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("first\nsecond\nthird");
+    buffer.set_caret(8);
+    for key in [Key::ch('x').ctrl(), Key::ch('t').ctrl()] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.text(), "second\nfirst\nthird");
+    assert_eq!(buffer.caret(), 2, "the caret followed its line to the new row");
+}
+
+#[rstest]
+fn given_the_first_line_when_control_x_control_t_arrives_then_nothing_changes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("first\nsecond");
+    buffer.set_caret(2);
+    for key in [Key::ch('x').ctrl(), Key::ch('t').ctrl()] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.text(), "first\nsecond");
+    assert_eq!(buffer.caret(), 2);
+}

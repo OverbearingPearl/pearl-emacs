@@ -181,6 +181,7 @@ impl Emacs {
             Code::Char(c @ ('u' | 'l' | 'c')) if !key.shift => {
                 Some(self.case(c, buffer))
             }
+            Code::Char('t') if !key.shift => Some(self.transpose_words(buffer)),
             Code::Char('^') => Some(self.join_up(buffer)),
             _ => None,
         }
@@ -226,6 +227,56 @@ impl Emacs {
             outcome = Outcome::Handled;
         }
         outcome
+    }
+
+    /// `M-t`: the word at or after the caret trades places with the next one.
+    /// The blanks between them stay where they are, and the caret follows the
+    /// word that moved into the second place.
+    fn transpose_words(&mut self, buffer: &mut Buffer) -> Outcome {
+        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let mut outcome = Outcome::Ignored;
+        for _ in 0..times {
+            if !self.transpose_words_once(buffer) {
+                break;
+            }
+            outcome = Outcome::Handled;
+        }
+        outcome
+    }
+
+    fn transpose_words_once(&mut self, buffer: &mut Buffer) -> bool {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let mut from = buffer.caret();
+        while from < chars.len() && !is_word(chars[from]) {
+            from += 1;
+        }
+        let mut to = from;
+        while to < chars.len() && is_word(chars[to]) {
+            to += 1;
+        }
+        if from == to {
+            return false;
+        }
+        let mut next_from = to;
+        while next_from < chars.len() && !is_word(chars[next_from]) {
+            next_from += 1;
+        }
+        let mut next_to = next_from;
+        while next_to < chars.len() && is_word(chars[next_to]) {
+            next_to += 1;
+        }
+        if next_from == next_to {
+            return false;
+        }
+        let first: String = chars[from..to].iter().collect();
+        let between: String = chars[to..next_from].iter().collect();
+        let second: String = chars[next_from..next_to].iter().collect();
+        let turned = format!("{second}{between}{first}");
+        buffer.cut(from, next_to);
+        buffer.set_caret(from);
+        buffer.insert(&turned);
+        buffer.set_caret(from + turned.chars().count());
+        true
     }
 
     /// `M-^`: the blanks and breaks before the caret become one space, so the
@@ -292,8 +343,36 @@ impl Emacs {
                 buffer.set_mark(caret);
                 Outcome::Handled
             }
+            Code::Char('t') | Code::Char('T') if key.ctrl => self.transpose_lines(buffer),
             _ => Outcome::Ignored,
         }
+    }
+
+    /// `C-x C-t`: this line trades places with the one above. The break that
+    /// joined them stays in place, and the caret keeps its column in the line
+    /// that moved up.
+    fn transpose_lines(&mut self, buffer: &mut Buffer) -> Outcome {
+        let caret = buffer.caret();
+        let (from, to) = buffer.line_range(caret);
+        if from == 0 {
+            return Outcome::Ignored;
+        }
+        let (previous_from, _) = buffer.line_range(from - 1);
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let content_end = if to > from && chars.get(to - 1) == Some(&'\n') {
+            to - 1
+        } else {
+            to
+        };
+        let current: String = chars[from..content_end].iter().collect();
+        let previous: String = chars[previous_from..from - 1].iter().collect();
+        let turned = format!("{current}\n{previous}");
+        let column = caret - from;
+        buffer.cut(previous_from, content_end);
+        buffer.set_caret(previous_from);
+        buffer.insert(&turned);
+        buffer.set_caret(previous_from + column.min(current.chars().count()));
+        Outcome::Handled
     }
 
     /// `C-u` and the digits take a number, which is how emacs says "this
@@ -496,6 +575,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         ("M-f|M-b", "one word forward and back"),
         ("M-u|M-l|M-c", "upper case, lower case, and a capital first letter"),
+        ("M-t", "trade the word here with the next one"),
         ("M-^", "join the line above onto this one"),
         (
             "C-k|C-y",
@@ -517,6 +597,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-Space", "plant the mark"),
         ("C-x h", "mark the whole draft"),
         ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
+        ("C-x C-t", "trade this line with the one above"),
         (
             "C-j",
             "break the line, where the terminal tells it from C-m",
