@@ -1,0 +1,128 @@
+//! The default key table and the host-facing descriptions of it.
+
+use pearl_text::{Code, Command, Encoding, Key, KeyMap, Unreachable};
+
+/// Emacs's default table.
+pub fn map() -> KeyMap {
+    let mut map = KeyMap::new();
+    for (key, command) in [
+        (Key::new(Code::Backspace), Command::Backspace),
+        (Key::new(Code::Delete), Command::Delete),
+        (Key::new(Code::Left), Command::Left),
+        (Key::new(Code::Right), Command::Right),
+        (Key::new(Code::Up), Command::Up),
+        (Key::new(Code::Down), Command::Down),
+        (Key::new(Code::Home), Command::LineStart),
+        (Key::new(Code::End), Command::LineEnd),
+        (Key::ch('a').ctrl(), Command::LineStart),
+        (Key::ch('e').ctrl(), Command::LineEnd),
+        (Key::ch('b').ctrl(), Command::Left),
+        (Key::ch('f').ctrl(), Command::Right),
+        (Key::ch('p').ctrl(), Command::Up),
+        (Key::ch('n').ctrl(), Command::Down),
+        (Key::ch('b').alt(), Command::WordLeft),
+        (Key::ch('f').alt(), Command::WordRight),
+        (Key::ch('d').ctrl(), Command::Delete),
+        (Key::ch('k').ctrl(), Command::KillToLineEnd),
+
+        (Key::ch('w').ctrl(), Command::KillSelection),
+        (Key::ch('w').alt(), Command::CopySelection),
+        (Key::ch('y').ctrl(), Command::Yank),
+        (Key::ch('y').alt(), Command::YankPop),
+        (Key::ch('d').alt(), Command::KillWordForward),
+        (Key::new(Code::Backspace).alt(), Command::KillWordBackward),
+        (Key::ch('t').ctrl(), Command::Transpose),
+        (Key::ch('o').ctrl(), Command::OpenLine),
+        (Key::ch('<').alt(), Command::Start),
+        (Key::ch('>').alt(), Command::End),
+        (Key::ch(' ').ctrl(), Command::Mark),
+        (Key::ch('/').ctrl(), Command::Undo),
+        (Key::ch('_').ctrl(), Command::Undo),
+        (Key::ch('_').alt(), Command::Redo),
+        (Key::escape(), Command::Cancel),
+        (Key::ch('g').ctrl(), Command::Cancel),
+    ] {
+        map = map.bind(key, command);
+    }
+    map
+}
+
+/// The bindings this editor's table carries that the terminal cannot deliver
+/// as written, with the reason for each. A host prints its hints through this:
+/// a chord the terminal folds into another key is not a key.
+pub fn unreachable(encoding: Encoding) -> Vec<Unreachable> {
+    let mut found = map().unreachable(encoding);
+    if encoding == Encoding::Plain {
+        // C-s and C-r are search, read before the key table, so they are not
+        // bindings the table can report. A plain terminal still spends them
+        // on XOFF and XON before the application ever sees the key.
+        for (character, why) in [
+            ('s', "C-s is XOFF, which stops terminal output"),
+            ('r', "C-r is XON, which starts terminal output again"),
+        ] {
+            let key = Key::ch(character).ctrl();
+            if !found.iter().any(|seen| seen.key == key) {
+                found.push(Unreachable { key, why });
+            }
+        }
+    }
+    found
+}
+
+/// The keys this editor answers, in the order a hand meets them. They are the
+/// editor's own document: a host decides whether to print them, and where.
+pub fn help() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("C-a|C-e", "the start and the end of the line"),
+        (
+            "C-f|C-b|C-n|C-p",
+            "one character forward and back, one line down and up",
+        ),
+        ("M-f|M-b", "one word forward and back"),
+        (
+            "M-u|M-l|M-c",
+            "upper, lower, or capitalize the region when marked, else the word",
+        ),
+        ("M-t", "trade the word here with the next one"),
+        ("M-^", "join the line above onto this one"),
+        (
+            "C-k|C-y",
+            "kill to the end of the line, and put what was killed back",
+        ),
+        ("M-y", "put back the kill before the one just put back"),
+        ("C-w|M-w", "cut and copy the marked words"),
+        ("M-d|M-\u{232b}", "kill the next word and the word behind"),
+        ("C-u|C-3", "a number: do the next command that many times"),
+        ("C-0 C-k", "kill back to the start of the line"),
+        ("C-d", "delete the character under the caret"),
+        ("C-t", "swap the two characters at the caret"),
+        ("C-o", "open a line above, the caret staying where it is"),
+        ("M-<|M->", "the start and the end of the draft"),
+        (
+            "C-s|C-r",
+            "search forward or back; type, C-w adds the next word, C-s again for next, Enter keeps, C-g cancels",
+        ),
+        (
+            "M-%",
+            "replace matches one at a time: y writes, n skips, ! all, q stops",
+        ),
+        ("C-/", "undo"),
+        ("M-_", "put back what undo took"),
+        ("C-x (|C-x )", "begin and end a keyboard macro"),
+        ("C-x e", "play the last keyboard macro"),
+        ("C-x z", "do the last writing command again, with a number of your own"),
+        ("C-Space", "plant the mark"),
+        ("C-x h", "mark the whole draft"),
+        ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
+        ("C-x C-t", "trade this line with the one above"),
+        (
+            "C-x r d|k|t",
+            "delete the marked rectangle, kill it, or write a string on each row",
+        ),
+        (
+            "C-j",
+            "break the line, where the terminal tells it from C-m",
+        ),
+        ("Tab|Esc", "leave the words, and put them down"),
+    ]
+}
