@@ -501,3 +501,81 @@ fn given_the_first_line_when_control_x_control_t_arrives_then_nothing_changes() 
     assert_eq!(buffer.text(), "first\nsecond");
     assert_eq!(buffer.caret(), 2);
 }
+
+#[rstest]
+fn given_no_command_when_control_x_z_arrives_then_nothing_happens() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('x').ctrl()),
+        Outcome::Handled,
+        "C-x begins the chord"
+    );
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('z')),
+        Outcome::Ignored,
+        "there is no command to repeat yet"
+    );
+    assert_eq!(buffer.text(), "one two");
+}
+
+#[rstest]
+fn given_a_kill_when_control_x_z_arrives_then_the_kill_repeats() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three four");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    assert_eq!(buffer.text(), "one  three four");
+    for key in [Key::ch('x').ctrl(), Key::ch('z')] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.text(), "one  four", "C-x z killed the next word");
+}
+
+#[rstest]
+fn given_a_motion_when_control_x_z_arrives_then_the_kill_repeats() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three four");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    assert_eq!(buffer.caret(), 5, "the motion moved the caret");
+    for key in [Key::ch('x').ctrl(), Key::ch('z')] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(
+        buffer.text(), "one   four",
+        "a motion did not replace the command; the caret simply moved on"
+    );
+}
+
+#[rstest]
+fn given_a_counted_kill_when_control_x_z_has_a_count_then_it_overrides() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three four five six");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('2').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    assert_eq!(buffer.text(), " three four five six");
+    press(&mut emacs, &mut buffer, Key::ch('3').ctrl());
+    for key in [Key::ch('x').ctrl(), Key::ch('z')] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.text(), " six", "the three overrode the kill's own two");
+}
+
+#[rstest]
+fn given_a_kill_when_control_x_z_repeats_then_z_is_not_a_new_command() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("aa bb cc dd");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    for key in [Key::ch('x').ctrl(), Key::ch('z')] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.text(), " cc dd");
+    for key in [Key::ch('x').ctrl(), Key::ch('z')] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.text(), " dd", "z kept repeating the kill");
+}

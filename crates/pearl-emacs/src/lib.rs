@@ -12,7 +12,8 @@
 //! back. A macro is the keys, not the commands, so it replays through the
 //! same door the hand came in by -- and a replay stops where a key produces
 //! a command meant for the host, because a macro that submits a task is a
-//! task nobody asked for.
+//! task nobody asked for. `C-x z` does the last command that wrote to the
+//! buffer again, taking a fresh number if one is typed before it.
 //!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
@@ -113,6 +114,15 @@ pub struct Emacs {
     /// Whether digits are still arriving, so `C-3` starts a number and a
     /// digit after it adds to it.
     digits: bool,
+    /// The keys of the last command that wrote to the buffer, which `C-x z`
+    /// plays back. Motions, undo and the repeat itself leave it alone.
+    last_command: Vec<Key>,
+    /// The keys of the command being typed: an argument or a `C-x` chord is
+    /// still growing until its final key arrives.
+    change: Vec<Key>,
+    /// Whether `C-x z` is playing a command back, so its keys are neither a
+    /// new command nor written into a macro recording at the same time.
+    repeating: bool,
 }
 
 /// How deep a replay may nest. A macro that plays itself is a hang, and a
@@ -134,10 +144,61 @@ impl Emacs {
         &self.ring
     }
 
-    /// Answer one key. `map` is consulted first, so a host's rebinding wins
-    /// over the default; a printable character the table says nothing about
-    /// is text, which is what makes `C-a` a motion and `a` a letter.
+    /// Answer one key. The wrapper keeps the keys of the last command that
+    /// wrote to the buffer, so `C-x z` can do it again; keys arriving from a
+    /// replay go straight to `handle_one` and never become a command of their
+    /// own.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        if self.repeating || self.depth > 0 {
+            return self.handle_one(key, buffer, map);
+        }
+        let before = buffer.text().to_string();
+        let was_x = self.pending == Some('x');
+        let outcome = self.handle_one(key, buffer, map);
+        self.track(key, &before, was_x, buffer, map, &outcome);
+        outcome
+    }
+
+    /// Decide whether a key belongs to the command being typed and keep the
+    /// keys when it finishes by writing to the buffer. A motion, an undo, a
+    /// host command and the `C-x z` repeat itself leave the last command be.
+    fn track(
+        &mut self,
+        key: Key,
+        before: &str,
+        was_x: bool,
+        buffer: &Buffer,
+        map: &KeyMap,
+        outcome: &Outcome,
+    ) {
+        if matches!(outcome, Outcome::Host(_)) {
+            self.change.clear();
+            return;
+        }
+        // The second key of a `C-x` chord that repeats is not a command to
+        // remember; the first key of any chord is only half of one.
+        if was_x && key.code == Code::Char('z') && !key.ctrl && !key.alt {
+            self.change.clear();
+            return;
+        }
+        if self.pending == Some('x') {
+            self.change.push(key);
+            return;
+        }
+        // A number is the argument of the command still to come.
+        if matches!(map.on(key), Some(Command::Undo | Command::Redo)) {
+            self.change.clear();
+            return;
+        }
+        self.change.push(key);
+        if buffer.text() != before {
+            self.last_command = std::mem::take(&mut self.change);
+        } else {
+            self.change.clear();
+        }
+    }
+
+    fn handle_one(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
         if let Some(keys) = self.recording.as_mut() {
             keys.push(key);
         }
@@ -327,6 +388,7 @@ impl Emacs {
                 let keys = self.last.clone();
                 self.replay(&keys, buffer, map)
             }
+            Code::Char('z') => self.repeat_command(buffer, map),
             Code::Char('h') | Code::Char('H') => {
                 // The whole draft, from its first letter to its last.
                 buffer.set_caret(0);
@@ -404,6 +466,34 @@ impl Emacs {
         }
     }
 
+    /// `C-x z`: play back the keys of the last command that wrote to the
+    /// buffer. A number typed before the z takes the place of the argument
+    /// the command was made with, so `C-3 C-x z` after `C-2 M-d` kills three
+    /// words and not six.
+    fn repeat_command(&mut self, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        if self.last_command.is_empty() {
+            return Outcome::Ignored;
+        }
+        let override_argument = self.argument.take();
+        let mut keys = self.last_command.clone();
+        if override_argument.is_some() {
+            while let Some(first) = keys.first() {
+                if is_argument_key(*first) {
+                    keys.remove(0);
+                } else {
+                    break;
+                }
+            }
+        }
+        self.repeating = true;
+        if let Some(argument) = override_argument {
+            self.argument = Some(argument);
+        }
+        let outcome = self.replay(&keys, buffer, map);
+        self.repeating = false;
+        outcome
+    }
+
     fn replay(&mut self, keys: &[Key], buffer: &mut Buffer, map: &KeyMap) -> Outcome {
         if self.depth >= REPLAY_LIMIT {
             return Outcome::Ignored;
@@ -411,7 +501,7 @@ impl Emacs {
         self.depth += 1;
         let mut outcome = Outcome::Ignored;
         for key in keys {
-            outcome = self.handle(*key, buffer, map);
+            outcome = self.handle_one(*key, buffer, map);
             if matches!(outcome, Outcome::Host(_)) {
                 break;
             }
@@ -497,6 +587,16 @@ impl Emacs {
 /// underscores. Punctuation is its own word, as in vim.
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+/// A key that takes a number for the next command: `C-u`, or a digit held
+/// with a modifier. A bare digit is a letter to write, not an argument.
+fn is_argument_key(key: Key) -> bool {
+    match key.code {
+        Code::Char('u') => key.ctrl && !key.alt,
+        Code::Char('0'..='9') => key.ctrl || key.alt,
+        _ => false,
+    }
 }
 
 pub fn map() -> KeyMap {
@@ -594,6 +694,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("M-_", "put back what undo took"),
         ("C-x (|C-x )", "begin and end a keyboard macro"),
         ("C-x e", "play the last keyboard macro"),
+        ("C-x z", "do the last writing command again, with a number of your own"),
         ("C-Space", "plant the mark"),
         ("C-x h", "mark the whole draft"),
         ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
