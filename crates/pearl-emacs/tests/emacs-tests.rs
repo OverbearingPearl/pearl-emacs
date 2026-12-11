@@ -9,6 +9,13 @@ fn press(emacs: &mut Emacs, buffer: &mut Buffer, key: Key) -> Outcome {
     emacs.handle(key, buffer, &map())
 }
 
+/// Type the keys a story writes as characters.
+fn keys(emacs: &mut Emacs, buffer: &mut Buffer, typed: &str) {
+    for c in typed.chars() {
+        press(emacs, buffer, Key::ch(c));
+    }
+}
+
 #[rstest]
 fn given_words_on_two_lines_when_control_k_arrives_then_the_rest_of_the_line_is_killed() {
     let mut emacs = Emacs::new();
@@ -578,4 +585,114 @@ fn given_a_kill_when_control_x_z_repeats_then_z_is_not_a_new_command() {
         press(&mut emacs, &mut buffer, key);
     }
     assert_eq!(buffer.text(), " dd", "z kept repeating the kill");
+}
+
+#[rstest]
+fn given_a_draft_when_control_s_arrives_then_a_forward_query_begins() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('s').ctrl()),
+        Outcome::Handled,
+        "C-s begins an incremental search"
+    );
+    let query = emacs.query().expect("a query is now live");
+    assert_eq!(query.prompt(), "I-search: ");
+    assert!(!query.backward());
+    assert!(query.is_empty());
+}
+
+#[rstest]
+fn given_a_typed_query_when_letters_arrive_then_the_caret_finds_each_match() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "one");
+    assert_eq!(buffer.caret(), 0);
+    assert_eq!(buffer.selection(), Some((0, 3)), "the match is marked");
+    assert_eq!(emacs.query().unwrap().text(), "one");
+}
+
+#[rstest]
+fn given_a_query_when_control_s_arrives_again_then_the_next_match_is_found() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "one");
+    assert_eq!(buffer.caret(), 0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    assert_eq!(buffer.caret(), 8, "a second C-s walks to the next match");
+    assert_eq!(buffer.selection(), Some((8, 11)));
+}
+
+#[rstest]
+fn given_a_query_when_backspace_arrives_then_the_last_letter_goes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "one");
+    press(&mut emacs, &mut buffer, Key::new(Code::Backspace));
+    assert_eq!(emacs.query().unwrap().text(), "on");
+}
+
+#[rstest]
+fn given_a_query_when_enter_arrives_then_it_is_confirmed_without_handing_the_form_in() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "two");
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::enter()),
+        Outcome::Handled,
+        "enter confirms the query, not the draft"
+    );
+    assert!(emacs.query().is_none());
+    assert_eq!(buffer.selection(), None);
+    assert_eq!(buffer.caret(), 4);
+}
+
+#[rstest]
+fn given_a_query_when_control_g_arrives_then_the_caret_goes_back_where_it_was() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "two");
+    assert_eq!(buffer.caret(), 4);
+    press(&mut emacs, &mut buffer, Key::ch('g').ctrl());
+    assert!(emacs.query().is_none());
+    assert_eq!(buffer.caret(), 0, "C-g leaves the caret where it began");
+    assert_eq!(buffer.text(), "one two", "a query never writes to the buffer");
+}
+
+#[rstest]
+fn given_a_draft_when_control_r_arrives_then_the_query_searches_backward() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    buffer.set_caret(10);
+    press(&mut emacs, &mut buffer, Key::ch('r').ctrl());
+    keys(&mut emacs, &mut buffer, "one");
+    let query = emacs.query().unwrap();
+    assert_eq!(query.prompt(), "I-search backward: ");
+    assert!(query.backward());
+    assert_eq!(buffer.caret(), 8, "the previous match is behind the caret");
+}
+
+#[rstest]
+fn given_a_plain_terminal_when_the_search_keys_are_reported_then_flow_control_is_named() {
+    let missing = pearl_emacs::unreachable(Encoding::Plain);
+    let search = missing
+        .iter()
+        .find(|entry| entry.key == Key::ch('s').ctrl())
+        .expect("C-s is search, and a plain terminal swallows it as XOFF");
+    assert!(
+        search.why.contains("XOFF") || search.why.contains("flow"),
+        "the reason should say what the terminal does with it: {}",
+        search.why
+    );
 }

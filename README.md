@@ -17,6 +17,16 @@ command was first given.
 The buffer it edits is `pearl-text`'s; the terminal that shows it belongs to
 whoever drives this crate.
 
+`C-s` and `C-r` open an incremental search. Letters grow the query and move
+the caret to each match, a second `C-s` or `C-r` walks on, `Enter` keeps the
+match and `C-g` returns to where the search began. A query never writes to
+the buffer. A host reads `query()` to draw the prompt: the editor owns the
+query, the host owns the screen.
+
+A plain terminal spends `C-s` and `C-r` on XOFF and XON before the editor sees
+them, so an enhanced keyboard is needed for search; `unreachable()` says so in
+words a host can print.
+
 Three keys of emacs's own live here and not in `pearl-text`: `M-u`,
 `M-l` and `M-c` turn a word's case over and step past it, `M-t` trades a
 word with the next one, `M-^` joins the line above onto this one, and

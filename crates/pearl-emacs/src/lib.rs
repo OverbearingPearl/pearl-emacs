@@ -15,11 +15,16 @@
 //! task nobody asked for. `C-x z` does the last command that wrote to the
 //! buffer again, taking a fresh number if one is typed before it.
 //!
+//! `C-s` and `C-r` open an incremental search: letters move the caret to each
+//! match, a second `C-s` walks on, `Enter` keeps the match and `C-g` returns
+//! to where the search began. The query lives in the editor and is read by a
+//! host through [`Emacs::query`]; it never writes to the buffer.
+//!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
 //! back to the host instead of editing.
 
-use pearl_text::{Buffer, Code, Command, Encoding, Key, KeyMap, Outcome, Unreachable};
+use pearl_text::{Buffer, Code, Command, Encoding, Key, KeyMap, Outcome, Query, Unreachable, find};
 
 /// Emacs's editing state that a buffer does not hold: what was killed, so
 /// `C-y` can put it back.
@@ -123,6 +128,11 @@ pub struct Emacs {
     /// Whether `C-x z` is playing a command back, so its keys are neither a
     /// new command nor written into a macro recording at the same time.
     repeating: bool,
+    /// The query being typed after `C-s` or `C-r`. A host reads it to draw
+    /// the prompt; the editor owns the query and never writes it to the draft.
+    query: Option<Query>,
+    /// Where the caret stood when the query began, for `C-g` to come back.
+    query_origin: usize,
 }
 
 /// How deep a replay may nest. A macro that plays itself is a hang, and a
@@ -144,12 +154,17 @@ impl Emacs {
         &self.ring
     }
 
+    /// The query being typed, for a host that wants to draw its prompt.
+    pub fn query(&self) -> Option<&Query> {
+        self.query.as_ref()
+    }
+
     /// Answer one key. The wrapper keeps the keys of the last command that
     /// wrote to the buffer, so `C-x z` can do it again; keys arriving from a
     /// replay go straight to `handle_one` and never become a command of their
     /// own.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
-        if self.repeating || self.depth > 0 {
+        if self.repeating || self.depth > 0 || self.query.is_some() {
             return self.handle_one(key, buffer, map);
         }
         let before = buffer.text().to_string();
@@ -199,6 +214,9 @@ impl Emacs {
     }
 
     fn handle_one(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        if self.query.is_some() {
+            return self.query_key(key, buffer);
+        }
         if let Some(keys) = self.recording.as_mut() {
             keys.push(key);
         }
@@ -208,6 +226,13 @@ impl Emacs {
         if key.code == Code::Char('x') && key.ctrl && !key.alt {
             self.pending = Some('x');
             return Outcome::Handled;
+        }
+        // C-s and C-r are the search entrance, read before the key table:
+        // the table's C-r is undo, and that is not what it means in a query.
+        if let Code::Char(c @ ('s' | 'r')) = key.code {
+            if key.ctrl && !key.alt {
+                return self.begin_query(c == 'r', buffer);
+            }
         }
         if let Some(outcome) = self.argument(key) {
             return outcome;
@@ -470,6 +495,107 @@ impl Emacs {
     /// buffer. A number typed before the z takes the place of the argument
     /// the command was made with, so `C-3 C-x z` after `C-2 M-d` kills three
     /// words and not six.
+    /// `C-s` and `C-r`: start an incremental search. The caret where the
+    /// query began is kept, so `C-g` can bring the hand back to it.
+    fn begin_query(&mut self, backward: bool, buffer: &mut Buffer) -> Outcome {
+        self.query = Some(Query::new(
+            if backward {
+                "I-search backward: "
+            } else {
+                "I-search: "
+            },
+            backward,
+        ));
+        self.query_origin = buffer.caret();
+        Outcome::Handled
+    }
+
+    /// One key while a query is live. `C-s`/`C-r` again walks to the next
+    /// match; letters grow the query, backspace takes one back, enter keeps
+    /// the match and `C-g` returns to where the hand began. Every edit to the
+    /// query re-runs the search from the origin, so a shorter query finds the
+    /// same match a longer one did.
+    fn query_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        if let Code::Char(c @ ('s' | 'r')) = key.code {
+            if key.ctrl && !key.alt {
+                let same = (c == 's') == !self.query.as_ref().expect("query is live").backward();
+                return self.step_query(same, buffer);
+            }
+        }
+        match key.code {
+            Code::Enter => {
+                self.query = None;
+                buffer.clear_mark();
+                return Outcome::Handled;
+            }
+            Code::Char('g') if key.ctrl && !key.alt => {
+                self.query = None;
+                buffer.set_caret(self.query_origin);
+                return Outcome::Handled;
+            }
+            Code::Escape => {
+                self.query = None;
+                buffer.set_caret(self.query_origin);
+                return Outcome::Handled;
+            }
+            Code::Backspace => {
+                self.query.as_mut().expect("query is live").pop();
+            }
+            Code::Char(c) if !key.ctrl && !key.alt => {
+                self.query.as_mut().expect("query is live").push(c);
+            }
+            _ => return Outcome::Ignored,
+        }
+        self.search_query(buffer)
+    }
+
+    /// Move the caret to the match and mark its range so the host can draw a
+    /// highlight. An empty query matches nothing and leaves the caret put.
+    fn search_query(&mut self, buffer: &mut Buffer) -> Outcome {
+        let Some(query) = self.query.as_ref() else {
+            return Outcome::Ignored;
+        };
+        if query.is_empty() {
+            buffer.clear_mark();
+            return Outcome::Handled;
+        }
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let needle: Vec<char> = query.text().chars().collect();
+        let Some((from, to)) = find(&chars, &needle, self.query_origin, query.backward()) else {
+            buffer.clear_mark();
+            return Outcome::Handled;
+        };
+        buffer.set_caret(from);
+        buffer.set_mark(to);
+        Outcome::Handled
+    }
+
+    /// A second `C-s` or `C-r` in a live query walks to the next match in
+    /// that direction, starting past the caret so the current one is skipped.
+    fn step_query(&mut self, same: bool, buffer: &mut Buffer) -> Outcome {
+        let Some(query) = self.query.as_ref() else {
+            return Outcome::Ignored;
+        };
+        let backward = if same {
+            query.backward()
+        } else {
+            !query.backward()
+        };
+        if query.is_empty() {
+            return Outcome::Handled;
+        }
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let needle: Vec<char> = query.text().chars().collect();
+        let caret = buffer.caret();
+        let from = if backward { caret } else { caret + 1 };
+        let Some((start, to)) = find(&chars, &needle, from, backward) else {
+            return Outcome::Handled;
+        };
+        buffer.set_caret(start);
+        buffer.set_mark(to);
+        Outcome::Handled
+    }
+
     fn repeat_command(&mut self, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
         if self.last_command.is_empty() {
             return Outcome::Ignored;
@@ -661,7 +787,22 @@ fn is_kill(command: Command) -> bool {
 /// as written, with the reason for each. A host prints its hints through this:
 /// a chord the terminal folds into another key is not a key.
 pub fn unreachable(encoding: Encoding) -> Vec<Unreachable> {
-    map().unreachable(encoding)
+    let mut found = map().unreachable(encoding);
+    if encoding == Encoding::Plain {
+        // C-s and C-r are search, read before the key table, so they are not
+        // bindings the table can report. A plain terminal still spends them
+        // on XOFF and XON before the application ever sees the key.
+        for (character, why) in [
+            ('s', "C-s is XOFF, which stops terminal output"),
+            ('r', "C-r is XON, which starts terminal output again"),
+        ] {
+            let key = Key::ch(character).ctrl();
+            if !found.iter().any(|seen| seen.key == key) {
+                found.push(Unreachable { key, why });
+            }
+        }
+    }
+    found
 }
 
 /// The keys this editor answers, in the order a hand meets them. They are the
@@ -690,6 +831,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-t", "swap the two characters at the caret"),
         ("C-o", "open a line above, the caret staying where it is"),
         ("M-<|M->", "the start and the end of the draft"),
+        (
+            "C-s|C-r",
+            "search forward or back; type, C-s again for next, Enter keeps, C-g cancels",
+        ),
         ("C-/", "undo"),
         ("M-_", "put back what undo took"),
         ("C-x (|C-x )", "begin and end a keyboard macro"),
