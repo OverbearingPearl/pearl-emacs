@@ -53,6 +53,9 @@ struct RectInsert {
 /// How many old marks a ring holds. The rest fall off the front.
 const MARK_LIMIT: usize = 32;
 
+/// How many confirmed searches `M-p` and `M-n` can walk back through.
+const QUERY_LIMIT: usize = 32;
+
 #[derive(Debug, Clone, Default)]
 pub struct Emacs {
     /// Older marks, oldest first. The mark the buffer holds is the newest;
@@ -96,6 +99,10 @@ pub struct Emacs {
     /// The query being typed after `C-s` or `C-r`. A host reads it to draw
     /// the prompt; the editor owns the query and never writes it to the draft.
     query: Option<Query>,
+    /// Confirmed searches, oldest first, recalled with `M-p`/`M-n` inside a
+    /// live query. `history_at` is the slot the next `M-p` steps back to.
+    history: Vec<Query>,
+    history_at: usize,
     /// Where the caret stood when the query began, for `C-g` to come back.
     query_origin: usize,
     /// A `C-x r t` string, held until enter writes it on every row.
@@ -699,6 +706,7 @@ impl Emacs {
             backward,
         ));
         self.query_origin = buffer.caret();
+        self.history_at = self.history.len();
         Outcome::Handled
     }
 
@@ -867,10 +875,19 @@ impl Emacs {
         }
         match key.code {
             Code::Enter => {
-                self.query = None;
+                if let Some(query) = self.query.take() {
+                    if !query.text().is_empty() && self.history.last() != Some(&query) {
+                        self.history.push(query);
+                        if self.history.len() > QUERY_LIMIT {
+                            self.history.remove(0);
+                        }
+                    }
+                }
                 buffer.clear_mark();
                 return Outcome::Handled;
             }
+            Code::Char('p') if key.alt && !key.ctrl => return self.recall_query(true, buffer),
+            Code::Char('n') if key.alt && !key.ctrl => return self.recall_query(false, buffer),
             Code::Char('g') if key.ctrl && !key.alt => {
                 self.query = None;
                 buffer.set_caret(self.query_origin);
@@ -912,6 +929,37 @@ impl Emacs {
                 self.query.as_mut().expect("query is live").push(c);
             }
             _ => return Outcome::Ignored,
+        }
+        self.search_query(buffer)
+    }
+
+    /// `M-p` and `M-n` walk confirmed searches inside a live `C-s`/`C-r`.
+    /// The recalled text replaces what was typed; the query keeps its own
+    /// prompt and direction, so recalling inside a backward search still
+    /// searches backward. Stepping past the newest clears the text.
+    fn recall_query(&mut self, older: bool, buffer: &mut Buffer) -> Outcome {
+        if self.history.is_empty() {
+            return Outcome::Ignored;
+        }
+        if older {
+            if self.history_at == 0 {
+                return Outcome::Ignored;
+            }
+            self.history_at -= 1;
+        } else {
+            if self.history_at == self.history.len() {
+                return Outcome::Ignored;
+            }
+            self.history_at += 1;
+        }
+        let query = self.query.as_mut().expect("a query is live");
+        while !query.is_empty() {
+            query.pop();
+        }
+        if self.history_at < self.history.len() {
+            for c in self.history[self.history_at].text().chars() {
+                query.push(c);
+            }
         }
         self.search_query(buffer)
     }

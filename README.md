@@ -23,9 +23,11 @@ whoever drives this crate.
 `C-s` and `C-r` open an incremental search. Letters grow the query and move
 the caret to each match, `C-w` adds the word after the current match, a
 second `C-s` or `C-r` walks on, `Enter` keeps the match and `C-g` returns to
-where the search began. A query never writes to the buffer. A host reads
-`query()` to draw the prompt: the editor owns the query, the host owns the
-screen.
+where the search began. Inside a live search `M-p` and `M-n` walk the queries
+that were confirmed with `Enter`, newest first, so an earlier search need not
+be typed again; a recalled query keeps the current direction. A query never
+writes to the buffer. A host reads `query()` to draw the prompt: the editor
+owns the query, the host owns the screen.
 
 `M-%` asks for the same two halves, with `/` between them, and then walks the
 matches: `y` writes one and moves on, `n` leaves it, `!` writes all the rest,

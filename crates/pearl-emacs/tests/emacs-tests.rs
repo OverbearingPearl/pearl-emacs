@@ -1121,3 +1121,50 @@ fn given_a_sentence_move_when_meta_a_and_meta_e_are_counted_then_the_number_repe
     press(&mut emacs, &mut buffer, Key::ch('e').alt());
     assert_eq!(buffer.caret(), 9, "C-u 2 M-e crossed two sentences");
 }
+
+#[rstest]
+fn given_a_confirmed_search_when_a_new_isearch_recalls_it_then_the_text_comes_back() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("alpha beta alpha");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "alpha");
+    press(&mut emacs, &mut buffer, Key::new(Code::Enter));
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('p').alt()),
+        Outcome::Handled,
+        "M-p recalled the last search"
+    );
+    assert_eq!(emacs.query().expect("a query is live").text(), "alpha");
+}
+
+#[rstest]
+fn given_two_confirmed_searches_when_meta_p_is_pressed_twice_then_both_are_walked() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("alpha beta gamma");
+    buffer.set_caret(0);
+    for needle in ["alpha", "beta"] {
+        press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+        keys(&mut emacs, &mut buffer, needle);
+        press(&mut emacs, &mut buffer, Key::new(Code::Enter));
+    }
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('p').alt());
+    assert_eq!(emacs.query().expect("a query is live").text(), "beta");
+    press(&mut emacs, &mut buffer, Key::ch('p').alt());
+    assert_eq!(emacs.query().expect("a query is live").text(), "alpha");
+}
+
+#[rstest]
+fn given_no_search_history_when_meta_p_arrives_then_nothing_is_recalled() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("alpha beta");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('p').alt()),
+        Outcome::Ignored,
+        "an empty history recalls nothing"
+    );
+}
