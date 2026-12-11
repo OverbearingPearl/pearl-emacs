@@ -38,7 +38,8 @@ mod text;
 pub use keymap::{help, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
-    is_argument_key, is_kill, is_word, line_bounds, line_column, rectangle_geometry, turn_case,
+    is_argument_key, is_kill, is_word, line_bounds, line_column, rectangle_geometry, sentence_end,
+    sentence_start, turn_case,
 };
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
@@ -135,11 +136,7 @@ impl Emacs {
     /// replay go straight to `handle_one` and never become a command of their
     /// own.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
-        if self.repeating
-            || self.depth > 0
-            || self.query.is_some()
-            || self.rectangle.is_some()
-        {
+        if self.repeating || self.depth > 0 || self.query.is_some() || self.rectangle.is_some() {
             return self.handle_one(key, buffer, map);
         }
         let before = buffer.text().to_string();
@@ -283,9 +280,8 @@ impl Emacs {
             return None;
         }
         match key.code {
-            Code::Char(c @ ('u' | 'l' | 'c')) if !key.shift => {
-                Some(self.case(c, buffer))
-            }
+            Code::Char(c @ ('u' | 'l' | 'c')) if !key.shift => Some(self.case(c, buffer)),
+            Code::Char(c @ ('a' | 'e')) if !key.shift => Some(self.move_sentence(c, buffer)),
             Code::Char('t') if !key.shift => Some(self.transpose_words(buffer)),
             Code::Char('^') => Some(self.join_up(buffer)),
             Code::Char('%') => Some(self.begin_replace(buffer)),
@@ -329,6 +325,28 @@ impl Emacs {
             buffer.insert(&turned);
             buffer.set_caret(to);
             outcome = Outcome::Handled;
+        }
+        outcome
+    }
+
+    /// `M-a` and `M-e`: the start and the end of the sentence the caret sits
+    /// in. A count crosses that many sentences, the way an emacs argument
+    /// repeats a motion.
+    fn move_sentence(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
+        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let mut outcome = Outcome::Ignored;
+        for _ in 0..times {
+            let chars: Vec<char> = buffer.text().chars().collect();
+            let at = buffer.caret();
+            let to = if which == 'a' {
+                sentence_start(&chars, at)
+            } else {
+                sentence_end(&chars, at)
+            };
+            if to != at {
+                outcome = Outcome::Handled;
+            }
+            buffer.set_caret(to);
         }
         outcome
     }
@@ -396,7 +414,9 @@ impl Emacs {
             return Outcome::Ignored;
         }
         let mut from = start;
-        while from > 0 && (chars[from - 1] == '\n' || chars[from - 1] == ' ' || chars[from - 1] == '\t') {
+        while from > 0
+            && (chars[from - 1] == '\n' || chars[from - 1] == ' ' || chars[from - 1] == '\t')
+        {
             from -= 1;
         }
         let space = if from > 0 { " " } else { "" };
@@ -832,7 +852,11 @@ impl Emacs {
     /// the search from the origin, so a shorter query finds the same match a
     /// longer one did.
     fn query_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
-        if self.query.as_ref().is_some_and(|q| q.replacement().is_some()) {
+        if self
+            .query
+            .as_ref()
+            .is_some_and(|q| q.replacement().is_some())
+        {
             return self.replace_key(key, buffer);
         }
         if let Code::Char(c @ ('s' | 'r')) = key.code {
@@ -1039,8 +1063,8 @@ impl Emacs {
                 let was_killing = self.killing;
                 let is_kill = is_kill(other);
                 let mut taken = String::new();
-                let outcome = pearl_text::execute(other, buffer, &mut taken)
-                    .unwrap_or(Outcome::Ignored);
+                let outcome =
+                    pearl_text::execute(other, buffer, &mut taken).unwrap_or(Outcome::Ignored);
                 if is_kill && !taken.is_empty() {
                     self.ring.kill(&taken, was_killing);
                 }

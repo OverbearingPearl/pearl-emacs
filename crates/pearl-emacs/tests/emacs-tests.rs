@@ -329,11 +329,7 @@ fn given_a_yank_when_another_command_comes_between_then_m_y_does_nothing() {
     let mut buffer = Buffer::new("one two");
     // M-d kills "one", C-y puts it back, C-a is not a yank.
     buffer.first();
-    for key in [
-        Key::ch('d').alt(),
-        Key::ch('y').ctrl(),
-        Key::ch('a').ctrl(),
-    ] {
+    for key in [Key::ch('d').alt(), Key::ch('y').ctrl(), Key::ch('a').ctrl()] {
         emacs.handle(key, &mut buffer, &map());
     }
     let before = buffer.text().to_string();
@@ -377,10 +373,7 @@ fn given_an_argument_of_zero_when_c_k_arrives_then_the_words_to_the_lines_start_
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("one two three");
     // C-0 C-k is emacs's way of killing backwards: a kill with no count.
-    for key in [
-        Key::ch('0').ctrl(),
-        Key::ch('k').ctrl(),
-    ] {
+    for key in [Key::ch('0').ctrl(), Key::ch('k').ctrl()] {
         emacs.handle(key, &mut buffer, &map());
     }
     assert_eq!(
@@ -432,10 +425,7 @@ fn given_the_whole_draft_when_control_x_h_arrives_then_it_is_all_selected() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("one two");
     buffer.set_caret(0);
-    for key in [
-        Key::ch('x').ctrl(),
-        Key::ch('h'),
-    ] {
+    for key in [Key::ch('x').ctrl(), Key::ch('h')] {
         press(&mut emacs, &mut buffer, key);
     }
     assert_eq!(buffer.selection(), Some((0, 7)));
@@ -449,10 +439,7 @@ fn given_a_mark_when_control_x_control_x_arrives_then_the_two_ends_change_places
     buffer.toggle_mark();
     buffer.last();
     assert_eq!(buffer.selection(), Some((0, 7)));
-    for key in [
-        Key::ch('x').ctrl(),
-        Key::ch('x').ctrl(),
-    ] {
+    for key in [Key::ch('x').ctrl(), Key::ch('x').ctrl()] {
         press(&mut emacs, &mut buffer, key);
     }
     assert_eq!(buffer.caret(), 0, "the caret did not go to the mark");
@@ -469,7 +456,11 @@ fn given_two_words_when_meta_t_arrives_then_they_trade_places_and_the_caret_foll
         Outcome::Handled
     );
     assert_eq!(buffer.text(), "one three two");
-    assert_eq!(buffer.caret(), 13, "the caret did not follow the moved word");
+    assert_eq!(
+        buffer.caret(),
+        13,
+        "the caret did not follow the moved word"
+    );
 }
 
 #[rstest]
@@ -494,7 +485,11 @@ fn given_two_lines_when_control_x_control_t_arrives_then_they_trade_places() {
         press(&mut emacs, &mut buffer, key);
     }
     assert_eq!(buffer.text(), "second\nfirst\nthird");
-    assert_eq!(buffer.caret(), 2, "the caret followed its line to the new row");
+    assert_eq!(
+        buffer.caret(),
+        2,
+        "the caret followed its line to the new row"
+    );
 }
 
 #[rstest]
@@ -551,7 +546,8 @@ fn given_a_motion_when_control_x_z_arrives_then_the_kill_repeats() {
         press(&mut emacs, &mut buffer, key);
     }
     assert_eq!(
-        buffer.text(), "one   four",
+        buffer.text(),
+        "one   four",
         "a motion did not replace the command; the caret simply moved on"
     );
 }
@@ -568,7 +564,11 @@ fn given_a_counted_kill_when_control_x_z_has_a_count_then_it_overrides() {
     for key in [Key::ch('x').ctrl(), Key::ch('z')] {
         press(&mut emacs, &mut buffer, key);
     }
-    assert_eq!(buffer.text(), " six", "the three overrode the kill's own two");
+    assert_eq!(
+        buffer.text(),
+        " six",
+        "the three overrode the kill's own two"
+    );
 }
 
 #[rstest]
@@ -667,7 +667,11 @@ fn given_a_query_when_control_g_arrives_then_the_caret_goes_back_where_it_was() 
     press(&mut emacs, &mut buffer, Key::ch('g').ctrl());
     assert!(emacs.query().is_none());
     assert_eq!(buffer.caret(), 0, "C-g leaves the caret where it began");
-    assert_eq!(buffer.text(), "one two", "a query never writes to the buffer");
+    assert_eq!(
+        buffer.text(),
+        "one two",
+        "a query never writes to the buffer"
+    );
 }
 
 #[rstest]
@@ -713,7 +717,11 @@ fn given_a_live_query_when_control_w_arrives_then_the_word_after_the_match_joins
         "twothree",
         "C-w takes the word after the current match"
     );
-    assert_eq!(buffer.text(), "one two three four", "the draft is never written to");
+    assert_eq!(
+        buffer.text(),
+        "one two three four",
+        "the draft is never written to"
+    );
 }
 
 #[rstest]
@@ -723,7 +731,11 @@ fn given_a_live_query_when_control_w_finds_no_word_then_the_query_stays_put() {
     press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
     keys(&mut emacs, &mut buffer, "one");
     press(&mut emacs, &mut buffer, Key::ch('w').ctrl());
-    assert_eq!(emacs.query().unwrap().text(), "one", "no word after the match");
+    assert_eq!(
+        emacs.query().unwrap().text(),
+        "one",
+        "no word after the match"
+    );
 }
 
 #[rstest]
@@ -734,7 +746,11 @@ fn given_alt_percent_when_one_match_is_answered_yes_then_it_changes() {
     keys(&mut emacs, &mut buffer, "one/xxx");
     press(&mut emacs, &mut buffer, Key::enter());
     press(&mut emacs, &mut buffer, Key::ch('y'));
-    assert_eq!(buffer.text(), "xxx two one", "only the answered match changed");
+    assert_eq!(
+        buffer.text(),
+        "xxx two one",
+        "only the answered match changed"
+    );
 }
 
 #[rstest]
@@ -746,7 +762,11 @@ fn given_a_substitution_when_no_is_answered_then_that_match_is_left_alone() {
     press(&mut emacs, &mut buffer, Key::enter());
     press(&mut emacs, &mut buffer, Key::ch('n'));
     press(&mut emacs, &mut buffer, Key::ch('y'));
-    assert_eq!(buffer.text(), "one two xxx", "a skipped match stays as it was");
+    assert_eq!(
+        buffer.text(),
+        "one two xxx",
+        "a skipped match stays as it was"
+    );
 }
 
 #[rstest]
@@ -818,7 +838,11 @@ fn given_a_marked_region_when_uppercase_arrives_then_the_region_is_uppercased() 
     }
     press(&mut emacs, &mut buffer, Key::ch('u').alt());
     assert_eq!(buffer.text(), "ONE TWO three");
-    assert_eq!(buffer.selection(), None, "the region is consumed like a word");
+    assert_eq!(
+        buffer.selection(),
+        None,
+        "the region is consumed like a word"
+    );
 }
 
 #[rstest]
@@ -1015,7 +1039,11 @@ fn given_a_mark_when_c_u_space_arrives_then_the_caret_prevents_the_mark() {
     }
     press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
     press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
-    assert_eq!(buffer.mark(), Some(8), "where the caret left becomes the mark");
+    assert_eq!(
+        buffer.mark(),
+        Some(8),
+        "where the caret left becomes the mark"
+    );
     assert_eq!(buffer.caret(), 4);
 }
 
@@ -1030,4 +1058,66 @@ fn given_an_empty_mark_ring_when_c_u_space_arrives_then_nothing_happens() {
         Outcome::Ignored
     );
     assert_eq!(buffer.caret(), 4);
+}
+
+#[rstest]
+fn given_a_draft_when_meta_e_arrives_then_the_caret_moves_to_the_end_of_the_sentence() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("Hello world. Second one! Third.");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('e').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        buffer.caret(),
+        12,
+        "the caret stops after the first full stop"
+    );
+    press(&mut emacs, &mut buffer, Key::ch('e').alt());
+    assert_eq!(
+        buffer.caret(),
+        24,
+        "another M-e reaches the next sentence's end"
+    );
+}
+
+#[rstest]
+fn given_a_caret_past_a_sentence_when_meta_a_arrives_then_it_moves_to_that_sentences_start() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("Hello world. Second one! Third.");
+    buffer.set_caret(23);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('a').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        buffer.caret(),
+        13,
+        "M-a reaches the start of the second sentence"
+    );
+}
+
+#[rstest]
+fn given_a_sentence_with_no_final_punctuation_when_meta_e_arrives_then_the_draft_end_is_reached() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a sentence without a stop");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('e').alt());
+    assert_eq!(
+        buffer.caret(),
+        buffer.len_chars(),
+        "the end of the draft is a sentence end"
+    );
+}
+
+#[rstest]
+fn given_a_sentence_move_when_meta_a_and_meta_e_are_counted_then_the_number_repeats() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("One. Two. Three. Four.");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('2'));
+    press(&mut emacs, &mut buffer, Key::ch('e').alt());
+    assert_eq!(buffer.caret(), 9, "C-u 2 M-e crossed two sentences");
 }

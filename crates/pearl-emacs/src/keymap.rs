@@ -24,7 +24,6 @@ pub fn map() -> KeyMap {
         (Key::ch('f').alt(), Command::WordRight),
         (Key::ch('d').ctrl(), Command::Delete),
         (Key::ch('k').ctrl(), Command::KillToLineEnd),
-
         (Key::ch('w').ctrl(), Command::KillSelection),
         (Key::ch('w').alt(), Command::CopySelection),
         (Key::ch('y').ctrl(), Command::Yank),
@@ -80,6 +79,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         ("M-f|M-b", "one word forward and back"),
         (
+            "M-a|M-e",
+            "the start and the end of the sentence, with a count to cross more",
+        ),
+        (
             "M-u|M-l|M-c",
             "upper, lower, or capitalize the region when marked, else the word",
         ),
@@ -110,10 +113,19 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("M-_", "put back what undo took"),
         ("C-x (|C-x )", "begin and end a keyboard macro"),
         ("C-x e", "play the last keyboard macro"),
-        ("C-x z", "do the last writing command again, with a number of your own"),
-        ("C-Space", "plant the mark; C-u C-Space walks back through older marks"),
+        (
+            "C-x z",
+            "do the last writing command again, with a number of your own",
+        ),
+        (
+            "C-Space",
+            "plant the mark; C-u C-Space walks back through older marks",
+        ),
         ("C-x h", "mark the whole draft"),
-        ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
+        (
+            "C-x C-x",
+            "put the caret where the mark is, and the mark where it was",
+        ),
         ("C-x C-t", "trade this line with the one above"),
         (
             "C-x r d|k|t|y",

@@ -81,6 +81,66 @@ pub(crate) fn turn_case(text: &str, which: char) -> String {
     }
 }
 
+/// Whether a character ends a sentence: emacs treats `.`, `!` and `?` as the
+/// stop, but only when it closes the sentence (followed by a blank or the
+/// end of the draft), so a decimal point or `Mr.` does not end one.
+fn is_sentence_stop(c: char) -> bool {
+    matches!(c, '.' | '!' | '?')
+}
+
+/// Where the sentence that starts at or after `from` ends: just after its
+/// closing stop, or at the end of the draft when there is none. A stop
+/// inside a word or before more letters does not close a sentence.
+pub(crate) fn sentence_end(chars: &[char], from: usize) -> usize {
+    let mut at = from.min(chars.len());
+    while at < chars.len() {
+        if is_sentence_stop(chars[at]) {
+            let after = at + 1;
+            if after == chars.len() || chars[after].is_whitespace() {
+                return after;
+            }
+        }
+        at += 1;
+    }
+    chars.len()
+}
+
+/// Where the sentence holding `from` starts: just after the previous closing
+/// stop, at the first non-blank. With no stop behind the caret, it is the
+/// start of the draft.
+pub(crate) fn sentence_start(chars: &[char], from: usize) -> usize {
+    let from = from.min(chars.len());
+    // Walk back to the last stop that closes a sentence before the caret,
+    // skipping the blanks that follow it.
+    let mut at = from;
+    while at > 0 {
+        at -= 1;
+        if is_sentence_stop(chars[at]) {
+            let after = at + 1;
+            // A dot inside a word or before more letters does not close one.
+            if after < chars.len() && !chars[after].is_whitespace() {
+                continue;
+            }
+            // Only blank between this stop and the caret means the caret is
+            // at the tail of this very sentence; keep looking further back.
+            if chars[after..from].iter().all(|c| c.is_whitespace()) {
+                continue;
+            }
+            let mut start = after;
+            while start < chars.len() && chars[start].is_whitespace() {
+                start += 1;
+            }
+            return start.min(from);
+        }
+    }
+    // No stop behind: the draft's first non-blank.
+    let mut start = 0;
+    while start < chars.len() && chars[start].is_whitespace() {
+        start += 1;
+    }
+    start
+}
+
 /// What emacs means by a word when it turns a case over: letters, digits and
 /// underscores. Punctuation is its own word, as in vim.
 pub(crate) fn is_word(c: char) -> bool {

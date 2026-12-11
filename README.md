@@ -42,6 +42,9 @@ Three keys of emacs's own live here and not in `pearl-text`: `M-u`,
 `M-l` and `M-c` turn a word's case over and step past it, or, when a mark
 is set, change the case of the whole region and consume it. `M-t` trades a
 word with the next one, `M-^` joins the line above onto this one, and
+`M-a`/`M-e` move to the start and the end of the sentence the caret sits in,
+a count crossing that many sentences. A stop is `.`, `!` or `?` followed by
+a blank or the end of the draft, so a decimal point does not end a sentence.
 `C-x h` marks the whole draft while `C-x C-x` trades the two ends of a
 mark and `C-x C-t` trades this line with the one above. `C-x r` reads those
 two ends as a rectangle: `d` deletes its columns, `k` kills them into the
