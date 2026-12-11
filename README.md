@@ -18,10 +18,11 @@ The buffer it edits is `pearl-text`'s; the terminal that shows it belongs to
 whoever drives this crate.
 
 `C-s` and `C-r` open an incremental search. Letters grow the query and move
-the caret to each match, a second `C-s` or `C-r` walks on, `Enter` keeps the
-match and `C-g` returns to where the search began. A query never writes to
-the buffer. A host reads `query()` to draw the prompt: the editor owns the
-query, the host owns the screen.
+the caret to each match, `C-w` adds the word after the current match, a
+second `C-s` or `C-r` walks on, `Enter` keeps the match and `C-g` returns to
+where the search began. A query never writes to the buffer. A host reads
+`query()` to draw the prompt: the editor owns the query, the host owns the
+screen.
 
 A plain terminal spends `C-s` and `C-r` on XOFF and XON before the editor sees
 them, so an enhanced keyboard is needed for search; `unreachable()` says so in

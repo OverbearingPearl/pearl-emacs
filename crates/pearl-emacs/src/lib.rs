@@ -16,9 +16,10 @@
 //! buffer again, taking a fresh number if one is typed before it.
 //!
 //! `C-s` and `C-r` open an incremental search: letters move the caret to each
-//! match, a second `C-s` walks on, `Enter` keeps the match and `C-g` returns
-//! to where the search began. The query lives in the editor and is read by a
-//! host through [`Emacs::query`]; it never writes to the buffer.
+//! match, `C-w` adds the word after the current match, a second `C-s` walks
+//! on, `Enter` keeps the match and `C-g` returns to where the search began.
+//! The query lives in the editor and is read by a host through
+//! [`Emacs::query`]; it never writes to the buffer.
 //!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
@@ -511,10 +512,11 @@ impl Emacs {
     }
 
     /// One key while a query is live. `C-s`/`C-r` again walks to the next
-    /// match; letters grow the query, backspace takes one back, enter keeps
-    /// the match and `C-g` returns to where the hand began. Every edit to the
-    /// query re-runs the search from the origin, so a shorter query finds the
-    /// same match a longer one did.
+    /// match; letters grow the query, `C-w` adds the word after the current
+    /// match, backspace takes one character back, enter keeps the match and
+    /// `C-g` returns to where the hand began. Every edit to the query re-runs
+    /// the search from the origin, so a shorter query finds the same match a
+    /// longer one did.
     fn query_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
         if let Code::Char(c @ ('s' | 'r')) = key.code {
             if key.ctrl && !key.alt {
@@ -540,6 +542,30 @@ impl Emacs {
             }
             Code::Backspace => {
                 self.query.as_mut().expect("query is live").pop();
+            }
+            Code::Char('w') if key.ctrl && !key.alt => {
+                // The word after the match joins the query, so a search can
+                // grow from `two` to `twothree` without leaving the minibuffer.
+                let chars: Vec<char> = buffer.text().chars().collect();
+                let word = |c: char| c.is_alphanumeric() || c == '_';
+                let mut at = buffer.mark().unwrap_or(buffer.caret()).min(chars.len());
+                while at < chars.len() && word(chars[at]) {
+                    at += 1;
+                }
+                while at < chars.len() && !word(chars[at]) {
+                    at += 1;
+                }
+                let start = at;
+                while at < chars.len() && word(chars[at]) {
+                    at += 1;
+                }
+                if start == at {
+                    return Outcome::Ignored;
+                }
+                let query = self.query.as_mut().expect("query is live");
+                for c in &chars[start..at] {
+                    query.push(*c);
+                }
             }
             Code::Char(c) if !key.ctrl && !key.alt => {
                 self.query.as_mut().expect("query is live").push(c);
@@ -833,7 +859,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("M-<|M->", "the start and the end of the draft"),
         (
             "C-s|C-r",
-            "search forward or back; type, C-s again for next, Enter keeps, C-g cancels",
+            "search forward or back; type, C-w adds the next word, C-s again for next, Enter keeps, C-g cancels",
         ),
         ("C-/", "undo"),
         ("M-_", "put back what undo took"),

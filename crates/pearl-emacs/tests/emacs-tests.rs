@@ -696,3 +696,32 @@ fn given_a_plain_terminal_when_the_search_keys_are_reported_then_flow_control_is
         search.why
     );
 }
+
+#[rstest]
+fn given_a_live_query_when_control_w_arrives_then_the_word_after_the_match_joins_it() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three four");
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "two");
+    assert_eq!(emacs.query().unwrap().text(), "two");
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('w').ctrl()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        emacs.query().unwrap().text(),
+        "twothree",
+        "C-w takes the word after the current match"
+    );
+    assert_eq!(buffer.text(), "one two three four", "the draft is never written to");
+}
+
+#[rstest]
+fn given_a_live_query_when_control_w_finds_no_word_then_the_query_stays_put() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one   ");
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "one");
+    press(&mut emacs, &mut buffer, Key::ch('w').ctrl());
+    assert_eq!(emacs.query().unwrap().text(), "one", "no word after the match");
+}
