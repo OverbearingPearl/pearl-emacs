@@ -6,7 +6,9 @@
 //! between an editor and a text field: `C-k` kills into a ring the same
 //! editor puts back with `C-y`, `C-Space` plants a mark the next kill takes,
 //! and `C-/` walks the undo stack the buffer keeps, with `M-_` to put back
-//! what an undo took away.
+//! what an undo took away. `C-x r` reads the mark and the caret as the two
+//! corners of a rectangle: `d` takes the columns, `k` kills them into the
+//! ring, and `t` writes one string on every row.
 //!
 //! `C-x (` begins a keyboard macro, `C-x )` ends it, and `C-x e` plays it
 //! back. A macro is the keys, not the commands, so it replays through the
@@ -98,6 +100,14 @@ impl KillRing {
     }
 }
 
+/// A `C-x r t` string still being typed. The rows are insertion points in
+/// descending order, so writing them in one pass cannot move a row below.
+#[derive(Debug, Clone, Default)]
+struct RectInsert {
+    positions: Vec<usize>,
+    text: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Emacs {
     /// The kills, newest first, and where `M-y` has walked to.
@@ -138,6 +148,8 @@ pub struct Emacs {
     query: Option<Query>,
     /// Where the caret stood when the query began, for `C-g` to come back.
     query_origin: usize,
+    /// A `C-x r t` string, held until enter writes it on every row.
+    rectangle: Option<RectInsert>,
     /// A `M-%` substitution: which half the hand fills, whether it is now
     /// answering for each match, and the matches still to answer for.
     in_replacement: bool,
@@ -174,7 +186,11 @@ impl Emacs {
     /// replay go straight to `handle_one` and never become a command of their
     /// own.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
-        if self.repeating || self.depth > 0 || self.query.is_some() {
+        if self.repeating
+            || self.depth > 0
+            || self.query.is_some()
+            || self.rectangle.is_some()
+        {
             return self.handle_one(key, buffer, map);
         }
         let before = buffer.text().to_string();
@@ -206,7 +222,7 @@ impl Emacs {
             self.change.clear();
             return;
         }
-        if self.pending == Some('x') {
+        if self.pending.is_some() {
             self.change.push(key);
             return;
         }
@@ -227,11 +243,18 @@ impl Emacs {
         if self.query.is_some() {
             return self.query_key(key, buffer);
         }
+        if self.rectangle.is_some() {
+            return self.rectangle_key(key, buffer);
+        }
         if let Some(keys) = self.recording.as_mut() {
             keys.push(key);
         }
-        if self.pending.take() == Some('x') {
-            return self.control_x(key, buffer, map);
+        if let Some(chord) = self.pending.take() {
+            return if chord == 'r' {
+                self.rectangle_command(key, buffer)
+            } else {
+                self.control_x(key, buffer, map)
+            };
         }
         if key.code == Code::Char('x') && key.ctrl && !key.alt {
             self.pending = Some('x');
@@ -440,8 +463,123 @@ impl Emacs {
                 Outcome::Handled
             }
             Code::Char('t') | Code::Char('T') if key.ctrl => self.transpose_lines(buffer),
+            // `C-x r` is emacs's rectangle prefix; the third key says whether
+            // to delete, kill, or write a string on every row.
+            Code::Char('r') | Code::Char('R') => {
+                self.pending = Some('r');
+                Outcome::Handled
+            }
             _ => Outcome::Ignored,
         }
+    }
+
+    /// The third key of `C-x r`: delete or kill the columns, or ask for the
+    /// string to write on every row of the rectangle.
+    fn rectangle_command(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        if key.ctrl || key.alt {
+            return Outcome::Ignored;
+        }
+        match key.code {
+            Code::Char('d') | Code::Char('D') => self.cut_rectangle(buffer, false),
+            Code::Char('k') | Code::Char('K') => self.cut_rectangle(buffer, true),
+            Code::Char('t') | Code::Char('T') => self.begin_rect_insert(buffer),
+            _ => Outcome::Ignored,
+        }
+    }
+
+    /// Take the marked columns from every row, in draft order. A kill goes
+    /// to the ring as one entry, with breaks between the rows.
+    fn cut_rectangle(&mut self, buffer: &mut Buffer, kill: bool) -> Outcome {
+        let Some((first_line, last_line, first_col, last_col)) = rectangle_geometry(buffer) else {
+            return Outcome::Ignored;
+        };
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let mut rows = Vec::new();
+        for line in (first_line..=last_line).rev() {
+            let Some((start, end)) = line_bounds(&chars, line) else {
+                continue;
+            };
+            let from = (start + first_col).min(end);
+            let to = (start + last_col + 1).min(end);
+            if from >= to {
+                continue;
+            }
+            rows.push(buffer.cut(from, to));
+        }
+        rows.reverse();
+        if kill {
+            self.ring.kill(&rows.join("\n"), false);
+        }
+        self.killing = false;
+        self.yanked = None;
+        buffer.clear_mark();
+        Outcome::Handled
+    }
+
+    /// `C-x r t`: hold the string until enter, so an escape throws it away
+    /// just as it would throw away a minibuffer answer.
+    fn begin_rect_insert(&mut self, buffer: &mut Buffer) -> Outcome {
+        let Some((first_line, last_line, first_col, _)) = rectangle_geometry(buffer) else {
+            return Outcome::Ignored;
+        };
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let mut positions = Vec::new();
+        for line in (first_line..=last_line).rev() {
+            let Some((start, end)) = line_bounds(&chars, line) else {
+                continue;
+            };
+            positions.push((start + first_col).min(end));
+        }
+        if positions.is_empty() {
+            return Outcome::Ignored;
+        }
+        buffer.clear_mark();
+        self.rectangle = Some(RectInsert {
+            positions,
+            text: String::new(),
+        });
+        Outcome::Handled
+    }
+
+    /// The characters of a rectangle string, until enter writes them or an
+    /// escape calls the whole thing off.
+    fn rectangle_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        let Some(rect) = self.rectangle.as_mut() else {
+            return Outcome::Ignored;
+        };
+        match key.code {
+            Code::Char(c) if !key.ctrl && !key.alt => {
+                rect.text.push(c);
+                Outcome::Handled
+            }
+            Code::Enter => {
+                let rect = self.rectangle.take().expect("a rectangle string was open");
+                self.finish_rect_insert(rect, buffer)
+            }
+            Code::Escape => {
+                self.rectangle = None;
+                Outcome::Handled
+            }
+            Code::Char('g') if key.ctrl && !key.alt => {
+                self.rectangle = None;
+                Outcome::Handled
+            }
+            _ => Outcome::Ignored,
+        }
+    }
+
+    /// Write one string at every row's column. Positions are descending, so
+    /// inserting on a lower row cannot move the one waiting above it.
+    fn finish_rect_insert(&mut self, rect: RectInsert, buffer: &mut Buffer) -> Outcome {
+        let RectInsert { positions, text } = rect;
+        let mut caret = buffer.caret();
+        for at in positions {
+            buffer.set_caret(at);
+            buffer.insert(&text);
+            caret = at + text.chars().count();
+        }
+        buffer.set_caret(caret);
+        Outcome::Handled
     }
 
     /// `C-x C-t`: this line trades places with the one above. The break that
@@ -888,6 +1026,57 @@ impl Emacs {
     }
 }
 
+/// Where an absolute character index sits as a line and a column. Both are
+/// zero-based, and a break belongs to the line it ends.
+fn line_column(chars: &[char], at: usize) -> (usize, usize) {
+    let at = at.min(chars.len());
+    let line = chars[..at].iter().filter(|&&c| c == '\n').count();
+    let start = chars[..at]
+        .iter()
+        .rposition(|&c| c == '\n')
+        .map_or(0, |i| i + 1);
+    (line, at - start)
+}
+
+/// The character bounds of line `line`, with its break excluded.
+fn line_bounds(chars: &[char], line: usize) -> Option<(usize, usize)> {
+    let mut start = 0;
+    let mut current = 0;
+    for (i, &c) in chars.iter().enumerate() {
+        if current == line {
+            let end = chars[i..]
+                .iter()
+                .position(|&c| c == '\n')
+                .map_or(chars.len(), |at| i + at);
+            return Some((start, end));
+        }
+        if c == '\n' {
+            current += 1;
+            start = i + 1;
+        }
+    }
+    (current == line).then_some((start, chars.len()))
+}
+
+/// The rows and columns a mark covers, in ascending order. A rectangle has
+/// no state of its own: the mark and the caret are its two corners.
+fn rectangle_geometry(buffer: &Buffer) -> Option<(usize, usize, usize, usize)> {
+    let mark = buffer.mark()?;
+    let caret = buffer.caret();
+    if mark == caret {
+        return None;
+    }
+    let chars: Vec<char> = buffer.text().chars().collect();
+    let (mark_line, mark_col) = line_column(&chars, mark);
+    let (caret_line, caret_col) = line_column(&chars, caret);
+    Some((
+        mark_line.min(caret_line),
+        mark_line.max(caret_line),
+        mark_col.min(caret_col),
+        mark_col.max(caret_col),
+    ))
+}
+
 /// Turn the case of a stretch of text. `u` and `l` are whole-string; `c`
 /// capitalizes every word in it, so one word and a whole region take the
 /// same path. Characters with no case, and separators, are left alone.
@@ -1059,6 +1248,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-x h", "mark the whole draft"),
         ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
         ("C-x C-t", "trade this line with the one above"),
+        (
+            "C-x r d|k|t",
+            "delete the marked rectangle, kill it, or write a string on each row",
+        ),
         (
             "C-j",
             "break the line, where the terminal tells it from C-m",

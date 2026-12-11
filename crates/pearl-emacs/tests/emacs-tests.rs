@@ -855,3 +855,76 @@ fn given_no_region_when_uppercase_arrives_then_the_word_at_the_caret_is_still_up
     press(&mut emacs, &mut buffer, Key::ch('u').alt());
     assert_eq!(buffer.text(), "one TWO", "the word-only path is unchanged");
 }
+
+/// Plant a mark at the first character and stretch it to column one of the
+/// second line, so the region is a rectangle two lines tall and one wide.
+fn mark_a_column(emacs: &mut Emacs, buffer: &mut Buffer) {
+    buffer.set_caret(1);
+    press(emacs, buffer, Key::ch(' ').ctrl());
+    press(emacs, buffer, Key::ch('n').ctrl());
+}
+
+#[rstest]
+fn given_a_marked_column_when_c_x_r_d_arrives_then_only_that_column_goes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    mark_a_column(&mut emacs, &mut buffer);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('d'));
+    assert_eq!(buffer.text(), "oe\nto\nthree");
+    assert_eq!(buffer.selection(), None);
+}
+
+#[rstest]
+fn given_a_marked_column_when_c_x_r_k_arrives_then_it_goes_to_the_kill_ring() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    mark_a_column(&mut emacs, &mut buffer);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('k'));
+    assert_eq!(buffer.text(), "oe\nto\nthree");
+    assert_eq!(emacs.killed(), "n\nw");
+}
+
+#[rstest]
+fn given_a_marked_column_when_c_x_r_t_arrives_then_each_line_takes_the_string() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    mark_a_column(&mut emacs, &mut buffer);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('t'));
+    keys(&mut emacs, &mut buffer, "X");
+    press(&mut emacs, &mut buffer, Key::new(Code::Enter));
+    assert_eq!(buffer.text(), "oXne\ntXwo\nthree");
+    assert_eq!(buffer.selection(), None);
+}
+
+#[rstest]
+fn given_a_rectangle_string_being_typed_when_escape_arrives_then_the_draft_is_untouched() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    mark_a_column(&mut emacs, &mut buffer);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('t'));
+    keys(&mut emacs, &mut buffer, "X");
+    press(&mut emacs, &mut buffer, Key::escape());
+    assert_eq!(buffer.text(), "one\ntwo\nthree");
+}
+
+#[rstest]
+fn given_no_mark_when_c_x_r_d_arrives_then_nothing_happens() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    buffer.set_caret(1);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('d')),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.text(), "one\ntwo");
+}
