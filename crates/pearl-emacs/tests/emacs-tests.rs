@@ -928,3 +928,51 @@ fn given_no_mark_when_c_x_r_d_arrives_then_nothing_happens() {
     );
     assert_eq!(buffer.text(), "one\ntwo");
 }
+
+#[rstest]
+fn given_a_killed_rectangle_when_c_x_r_y_arrives_then_the_rows_come_back() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    mark_a_column(&mut emacs, &mut buffer);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('k'));
+    assert_eq!(buffer.text(), "oe\nto\nthree");
+    buffer.set_caret(1);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('y'));
+    assert_eq!(buffer.text(), "one\ntwo\nthree");
+}
+
+#[rstest]
+fn given_an_empty_ring_when_c_x_r_y_arrives_then_nothing_happens() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    buffer.set_caret(1);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('y')),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.text(), "one\ntwo");
+}
+
+#[rstest]
+fn given_a_killed_rectangle_when_c_x_r_y_arrives_then_it_lands_at_the_caret_column() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("abcdef\nghijkl");
+    buffer.set_caret(2);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('n').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('k'));
+    assert_eq!(buffer.text(), "abdef\nghjkl");
+    buffer.set_caret(1);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('y'));
+    assert_eq!(buffer.text(), "acbdef\ngihjkl");
+}

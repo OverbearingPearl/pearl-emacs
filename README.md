@@ -42,7 +42,10 @@ word with the next one, `M-^` joins the line above onto this one, and
 `C-x h` marks the whole draft while `C-x C-x` trades the two ends of a
 mark and `C-x C-t` trades this line with the one above. `C-x r` reads those
 two ends as a rectangle: `d` deletes its columns, `k` kills them into the
-ring, and `t` asks for a string and writes it on every row.
+ring, and `t` asks for a string and writes it on every row. `C-x r y` puts
+the last killed rectangle back, one row per line from the caret's column;
+a kill stored the rows with breaks between them, so what comes back is the
+same shape, and lines past the end of the draft are left alone.
 
 ## Versions
 

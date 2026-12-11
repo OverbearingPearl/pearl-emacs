@@ -116,8 +116,8 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
         ("C-x C-t", "trade this line with the one above"),
         (
-            "C-x r d|k|t",
-            "delete the marked rectangle, kill it, or write a string on each row",
+            "C-x r d|k|t|y",
+            "delete the marked rectangle, kill it, write on each row, or put it back",
         ),
         (
             "C-j",

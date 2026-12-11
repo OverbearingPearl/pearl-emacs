@@ -37,7 +37,9 @@ mod text;
 
 pub use keymap::{help, map, unreachable};
 pub use kill_ring::KillRing;
-use text::{is_argument_key, is_kill, is_word, line_bounds, rectangle_geometry, turn_case};
+use text::{
+    is_argument_key, is_kill, is_word, line_bounds, line_column, rectangle_geometry, turn_case,
+};
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
 /// descending order, so writing them in one pass cannot move a row below.
@@ -412,8 +414,8 @@ impl Emacs {
         }
     }
 
-    /// The third key of `C-x r`: delete or kill the columns, or ask for the
-    /// string to write on every row of the rectangle.
+    /// The third key of `C-x r`: delete or kill the columns, write a string
+    /// on every row, or put the last killed rectangle back at the caret.
     fn rectangle_command(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
         if key.ctrl || key.alt {
             return Outcome::Ignored;
@@ -422,6 +424,7 @@ impl Emacs {
             Code::Char('d') | Code::Char('D') => self.cut_rectangle(buffer, false),
             Code::Char('k') | Code::Char('K') => self.cut_rectangle(buffer, true),
             Code::Char('t') | Code::Char('T') => self.begin_rect_insert(buffer),
+            Code::Char('y') | Code::Char('Y') => self.yank_rectangle(buffer),
             _ => Outcome::Ignored,
         }
     }
@@ -452,6 +455,44 @@ impl Emacs {
         self.killing = false;
         self.yanked = None;
         buffer.clear_mark();
+        Outcome::Handled
+    }
+
+    /// `C-x r y`: put the last killed rectangle back, one row per line,
+    /// starting at the caret's column. A kill stored the rows joined with
+    /// breaks, so splitting that entry gives the rows in draft order. Lines
+    /// past the end of the draft are left alone rather than grown.
+    fn yank_rectangle(&mut self, buffer: &mut Buffer) -> Outcome {
+        let Some(words) = self.ring.newest().map(str::to_string) else {
+            return Outcome::Ignored;
+        };
+        let rows: Vec<&str> = words.split('\n').collect();
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let (first_line, first_col) = line_column(&chars, buffer.caret());
+        // Work on the line starts from the original draft: writing a row only
+        // lengthens its own line, so the other rows' starts stay put.
+        let targets: Vec<(usize, &str)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(offset, row)| {
+                let line = first_line + offset;
+                let (start, end) = line_bounds(&chars, line)?;
+                Some(((start + first_col).min(end), *row))
+            })
+            .collect();
+        if targets.is_empty() {
+            return Outcome::Ignored;
+        }
+        // Descending, so a write on a lower line cannot move an upper one.
+        let mut caret = buffer.caret();
+        for (at, row) in targets.into_iter().rev() {
+            buffer.set_caret(at);
+            buffer.insert(row);
+            caret = at + row.chars().count();
+        }
+        buffer.set_caret(caret);
+        self.killing = false;
+        self.yanked = None;
         Outcome::Handled
     }
 
