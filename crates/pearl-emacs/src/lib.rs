@@ -19,13 +19,17 @@
 //! match, `C-w` adds the word after the current match, a second `C-s` walks
 //! on, `Enter` keeps the match and `C-g` returns to where the search began.
 //! The query lives in the editor and is read by a host through
-//! [`Emacs::query`]; it never writes to the buffer.
+//! [`Emacs::query`]; it never writes to the buffer. `M-%` uses the same two
+//! halves for a substitution: `y` writes the match under the caret, `n`
+//! leaves it, `!` writes the rest and `q` stops.
 //!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
 //! back to the host instead of editing.
 
-use pearl_text::{Buffer, Code, Command, Encoding, Key, KeyMap, Outcome, Query, Unreachable, find};
+use pearl_text::{
+    Buffer, Code, Command, Encoding, Key, KeyMap, Outcome, Query, Unreachable, find, find_all,
+};
 
 /// Emacs's editing state that a buffer does not hold: what was killed, so
 /// `C-y` can put it back.
@@ -134,6 +138,11 @@ pub struct Emacs {
     query: Option<Query>,
     /// Where the caret stood when the query began, for `C-g` to come back.
     query_origin: usize,
+    /// A `M-%` substitution: which half the hand fills, whether it is now
+    /// answering for each match, and the matches still to answer for.
+    in_replacement: bool,
+    replacing: bool,
+    replace_spans: Vec<(usize, usize)>,
 }
 
 /// How deep a replay may nest. A macro that plays itself is a hang, and a
@@ -270,6 +279,7 @@ impl Emacs {
             }
             Code::Char('t') if !key.shift => Some(self.transpose_words(buffer)),
             Code::Char('^') => Some(self.join_up(buffer)),
+            Code::Char('%') => Some(self.begin_replace(buffer)),
             _ => None,
         }
     }
@@ -511,6 +521,149 @@ impl Emacs {
         Outcome::Handled
     }
 
+    /// `M-%`: replace matches one at a time. The two halves are typed like a
+    /// search with `/` between them; then each match is answered for.
+    fn begin_replace(&mut self, buffer: &mut Buffer) -> Outcome {
+        self.query = Some(Query::new_replace("Query replace: ", false));
+        self.query_origin = buffer.caret();
+        self.in_replacement = false;
+        self.replacing = false;
+        self.replace_spans.clear();
+        Outcome::Handled
+    }
+
+    /// One key in a substitution. Before enter the two halves are filled in;
+    /// after it each match waits for y, n, ! or q. C-g and escape call the
+    /// whole thing off and bring the hand back to where it began.
+    fn replace_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        if self.replacing {
+            return self.answer_replace(key, buffer);
+        }
+        match key.code {
+            Code::Char('/') if !key.ctrl && !key.alt && !self.in_replacement => {
+                self.in_replacement = true;
+                return Outcome::Handled;
+            }
+            Code::Enter => return self.start_replace(buffer),
+            Code::Char('g') if key.ctrl && !key.alt => return self.finish_replace(buffer),
+            Code::Escape => return self.finish_replace(buffer),
+            Code::Backspace => {
+                let query = self.query.as_mut().expect("a query is live");
+                if self.in_replacement {
+                    query.pop_replacement();
+                } else {
+                    query.pop();
+                }
+            }
+            Code::Char(c) if !key.ctrl && !key.alt => {
+                let query = self.query.as_mut().expect("a query is live");
+                if self.in_replacement {
+                    query.push_replacement(c);
+                } else {
+                    query.push(c);
+                }
+            }
+            _ => return Outcome::Ignored,
+        }
+        if self.in_replacement {
+            Outcome::Handled
+        } else {
+            self.search_query(buffer)
+        }
+    }
+
+    /// Collect the matches and stand at the first one. An empty search
+    /// writes nothing and leaves the draft alone.
+    fn start_replace(&mut self, buffer: &mut Buffer) -> Outcome {
+        let Some(query) = self.query.as_ref() else {
+            return Outcome::Ignored;
+        };
+        let needle: Vec<char> = query.text().chars().collect();
+        if needle.is_empty() {
+            return self.finish_replace(buffer);
+        }
+        let chars: Vec<char> = buffer.text().chars().collect();
+        self.replace_spans = find_all(&chars, &needle);
+        if self.replace_spans.is_empty() {
+            return self.finish_replace(buffer);
+        }
+        self.replacing = true;
+        let (from, to) = self.replace_spans[0];
+        buffer.set_caret(from);
+        buffer.set_mark(to);
+        Outcome::Handled
+    }
+
+    /// Answer for the match under the caret. `y` writes it and walks on, `n`
+    /// leaves it and walks on, `!` writes all the rest, and `q` stops without
+    /// writing the one under the caret.
+    fn answer_replace(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        let answer = match key.code {
+            Code::Char('y' | ' ') if !key.ctrl && !key.alt => 'y',
+            Code::Char('n') if !key.ctrl && !key.alt => 'n',
+            Code::Char('!') if !key.ctrl && !key.alt => '!',
+            Code::Char('q') if !key.ctrl && !key.alt => 'q',
+            Code::Char('g') if key.ctrl && !key.alt => 'q',
+            Code::Escape => 'q',
+            Code::Enter => 'y',
+            _ => return Outcome::Ignored,
+        };
+        if answer == 'q' {
+            return self.finish_replace(buffer);
+        }
+        let Some((from, to)) = self.replace_spans.first().copied() else {
+            return self.finish_replace(buffer);
+        };
+        let replacement = self
+            .query
+            .as_ref()
+            .and_then(Query::replacement)
+            .unwrap_or("")
+            .to_string();
+        if answer == '!' {
+            let mut all = vec![(from, to)];
+            all.extend(self.replace_spans.iter().skip(1).copied());
+            // Back to front: an earlier write cannot move a later range.
+            for (start, end) in all.into_iter().rev() {
+                buffer.cut(start, end);
+                buffer.set_caret(start);
+                buffer.insert(&replacement);
+            }
+            return self.finish_replace(buffer);
+        }
+        self.replace_spans.remove(0);
+        let mut shift = 0isize;
+        if answer == 'y' {
+            buffer.cut(from, to);
+            buffer.set_caret(from);
+            buffer.insert(&replacement);
+            shift = replacement.chars().count() as isize - (to - from) as isize;
+        }
+        for (start, end) in &mut self.replace_spans {
+            *start = (*start as isize + shift).max(0) as usize;
+            *end = (*end as isize + shift).max(0) as usize;
+        }
+        if self.replace_spans.is_empty() {
+            return self.finish_replace(buffer);
+        }
+        let (start, end) = self.replace_spans[0];
+        buffer.set_caret(start);
+        buffer.set_mark(end);
+        Outcome::Handled
+    }
+
+    /// Close the substitution, whatever answered it, and come back to where
+    /// the hand was when `M-%` began.
+    fn finish_replace(&mut self, buffer: &mut Buffer) -> Outcome {
+        self.query = None;
+        self.replacing = false;
+        self.in_replacement = false;
+        self.replace_spans.clear();
+        buffer.set_caret(self.query_origin);
+        buffer.clear_mark();
+        Outcome::Handled
+    }
+
     /// One key while a query is live. `C-s`/`C-r` again walks to the next
     /// match; letters grow the query, `C-w` adds the word after the current
     /// match, backspace takes one character back, enter keeps the match and
@@ -518,6 +671,9 @@ impl Emacs {
     /// the search from the origin, so a shorter query finds the same match a
     /// longer one did.
     fn query_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        if self.query.as_ref().is_some_and(|q| q.replacement().is_some()) {
+            return self.replace_key(key, buffer);
+        }
         if let Code::Char(c @ ('s' | 'r')) = key.code {
             if key.ctrl && !key.alt {
                 let same = (c == 's') == !self.query.as_ref().expect("query is live").backward();
@@ -860,6 +1016,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         (
             "C-s|C-r",
             "search forward or back; type, C-w adds the next word, C-s again for next, Enter keeps, C-g cancels",
+        ),
+        (
+            "M-%",
+            "replace matches one at a time: y writes, n skips, ! all, q stops",
         ),
         ("C-/", "undo"),
         ("M-_", "put back what undo took"),

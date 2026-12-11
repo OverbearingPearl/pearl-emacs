@@ -24,6 +24,13 @@ where the search began. A query never writes to the buffer. A host reads
 `query()` to draw the prompt: the editor owns the query, the host owns the
 screen.
 
+`M-%` asks for the same two halves, with `/` between them, and then walks the
+matches: `y` writes one and moves on, `n` leaves it, `!` writes all the rest,
+`q` stops. `C-g` and `Esc` call the whole substitution off and bring the hand
+back to where it began. The replacement lives in `Query` beside the search,
+so a host reads `text()` and `replacement()` and draws both without guessing
+at a separator.
+
 A plain terminal spends `C-s` and `C-r` on XOFF and XON before the editor sees
 them, so an enhanced keyboard is needed for search; `unreachable()` says so in
 words a host can print.

@@ -725,3 +725,84 @@ fn given_a_live_query_when_control_w_finds_no_word_then_the_query_stays_put() {
     press(&mut emacs, &mut buffer, Key::ch('w').ctrl());
     assert_eq!(emacs.query().unwrap().text(), "one", "no word after the match");
 }
+
+#[rstest]
+fn given_alt_percent_when_one_match_is_answered_yes_then_it_changes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, "one/xxx");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('y'));
+    assert_eq!(buffer.text(), "xxx two one", "only the answered match changed");
+}
+
+#[rstest]
+fn given_a_substitution_when_no_is_answered_then_that_match_is_left_alone() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, "one/xxx");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('n'));
+    press(&mut emacs, &mut buffer, Key::ch('y'));
+    assert_eq!(buffer.text(), "one two xxx", "a skipped match stays as it was");
+}
+
+#[rstest]
+fn given_a_substitution_when_bang_is_answered_then_all_remaining_matches_change() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, "one/xxx");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('!'));
+    assert_eq!(buffer.text(), "xxx two xxx");
+}
+
+#[rstest]
+fn given_a_substitution_when_q_is_answered_then_the_draft_is_untouched() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, "one/xxx");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('q'));
+    assert_eq!(buffer.text(), "one two one");
+}
+
+#[rstest]
+fn given_chinese_when_substituting_then_characters_are_matched() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("队列任务队列");
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, "队列/列队");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('!'));
+    assert_eq!(buffer.text(), "列队任务列队");
+}
+
+#[rstest]
+fn given_a_substitution_when_escaped_then_the_caret_comes_home() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(5);
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, "one/xxx");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::escape());
+    assert_eq!(buffer.text(), "one two");
+    assert_eq!(buffer.caret(), 5, "escape brings the hand home");
+}
+
+#[rstest]
+fn given_a_substitution_being_typed_when_the_query_is_read_then_the_replacement_is_visible() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, "one/xxx");
+    let query = emacs.query().expect("a substitution is live");
+    assert_eq!(query.prompt(), "Query replace: ");
+    assert_eq!(query.text(), "one");
+    assert_eq!(query.replacement(), Some("xxx"));
+}
