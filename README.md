@@ -6,7 +6,10 @@ machine.
 It is not the whole of Emacs and does not pretend to be: motions, kills, the
 mark, and one undo. What it is, is complete about the difference between an
 editor and a text field: `C-k` kills into a ring the same editor puts back
-with `C-y`, and `M-y` walks back to the kill before that one, `C-Space` plants a mark the next kill takes, `C-/` walks the undo
+with `C-y`, and `M-y` walks back to the kill before that one. `C-Space`
+plants a mark the next kill takes and keeps older marks in a ring;
+`C-u C-Space` walks back through them, leaving a mark at the place it left.
+`C-/` walks the undo
 stack the buffer keeps with `M-_` to put back what an undo took away,
 `C-x (` records a keyboard macro that `C-x e` plays back, `C-x z` does the
 last command that wrote to the buffer again, and `C-u` takes a number that

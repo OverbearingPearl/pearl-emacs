@@ -49,8 +49,16 @@ struct RectInsert {
     text: String,
 }
 
+/// How many old marks a ring holds. The rest fall off the front.
+const MARK_LIMIT: usize = 32;
+
 #[derive(Debug, Clone, Default)]
 pub struct Emacs {
+    /// Older marks, oldest first. The mark the buffer holds is the newest;
+    /// `C-u C-Space` walks this ring from the back.
+    marks: Vec<usize>,
+    /// Which mark `C-u C-Space` will visit next. A fresh mark resets it.
+    mark_at: usize,
     /// The kills, newest first, and where `M-y` has walked to.
     ring: KillRing,
     /// The range a yank put words in, so `M-y` knows what to replace. `None`
@@ -211,6 +219,15 @@ impl Emacs {
         if let Some(outcome) = self.argument(key) {
             return outcome;
         }
+        // `C-Space` plants a mark and keeps the old one for `C-u C-Space`
+        // to walk back to. The count is spent on the walk, not on toggling.
+        if key.ctrl && !key.alt && key.code == Code::Char(' ') {
+            if self.argument.take().is_some() {
+                self.digits = false;
+                return self.pop_mark(buffer);
+            }
+            return self.plant_mark(buffer);
+        }
         // The verbs and the two `C-x` chords that the buffer's vocabulary
         // has no name for: emacs's case changes, the join, the whole draft's
         // mark, and the two ends of a mark trading places.
@@ -229,6 +246,34 @@ impl Emacs {
         }
     }
 
+    /// `C-Space`: remember the mark being lifted, or the one being planted,
+    /// then let the buffer toggle. The ring includes the live mark so a
+    /// single `C-u C-Space` can already walk back to it.
+    fn plant_mark(&mut self, buffer: &mut Buffer) -> Outcome {
+        let at = buffer.mark().unwrap_or(buffer.caret());
+        if self.marks.last() != Some(&at) {
+            self.marks.push(at);
+            if self.marks.len() > MARK_LIMIT {
+                self.marks.remove(0);
+            }
+        }
+        self.mark_at = self.marks.len();
+        self.run(Command::Mark, buffer)
+    }
+    /// `C-u C-Space`: visit the next older mark. Repeated calls walk further
+    /// back; the place being left becomes the mark, so `C-x C-x` still has
+    /// two ends to trade.
+    fn pop_mark(&mut self, buffer: &mut Buffer) -> Outcome {
+        if self.mark_at == 0 {
+            return Outcome::Ignored;
+        }
+        self.mark_at -= 1;
+        let at = self.marks[self.mark_at];
+        let from = buffer.caret();
+        buffer.set_caret(at);
+        buffer.set_mark(from);
+        Outcome::Handled
+    }
     /// The keys emacs answers that the buffer's vocabulary does not name:
     /// `M-u`, `M-l` and `M-c` turn a word's case over and step past it,
     /// `M-^` joins the line above, and the two `C-x` chords that take the

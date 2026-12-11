@@ -111,7 +111,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-x (|C-x )", "begin and end a keyboard macro"),
         ("C-x e", "play the last keyboard macro"),
         ("C-x z", "do the last writing command again, with a number of your own"),
-        ("C-Space", "plant the mark"),
+        ("C-Space", "plant the mark; C-u C-Space walks back through older marks"),
         ("C-x h", "mark the whole draft"),
         ("C-x C-x", "put the caret where the mark is, and the mark where it was"),
         ("C-x C-t", "trade this line with the one above"),

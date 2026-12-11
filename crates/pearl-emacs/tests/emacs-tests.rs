@@ -976,3 +976,58 @@ fn given_a_killed_rectangle_when_c_x_r_y_arrives_then_it_lands_at_the_caret_colu
     press(&mut emacs, &mut buffer, Key::ch('y'));
     assert_eq!(buffer.text(), "acbdef\ngihjkl");
 }
+
+#[rstest]
+fn given_several_marks_when_c_u_space_arrives_then_the_caret_visits_them_newest_first() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three four");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..4 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+    // Lift the first mark, then plant a second one where the caret stands.
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..5 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch(' ').ctrl()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.caret(), 8, "the newest older mark comes back first");
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    assert_eq!(buffer.caret(), 4, "another C-u walks further back");
+}
+
+#[rstest]
+fn given_a_mark_when_c_u_space_arrives_then_the_caret_prevents_the_mark() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..4 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    assert_eq!(buffer.mark(), Some(8), "where the caret left becomes the mark");
+    assert_eq!(buffer.caret(), 4);
+}
+
+#[rstest]
+fn given_an_empty_mark_ring_when_c_u_space_arrives_then_nothing_happens() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch(' ').ctrl()),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.caret(), 4);
+}
