@@ -20,7 +20,9 @@
 //! `C-s` and `C-r` open an incremental search: letters move the caret to each
 //! match, `C-w` adds the word after the current match, a second `C-s` walks
 //! on, `Enter` keeps the match and `C-g` returns to where the search began.
-//! The query lives in the editor and is read by a host through
+//! A query starting with `\v` uses the shared lite pattern dialect from
+//! `pearl-text` instead of matching literally; the prefix stays visible in
+//! the prompt. The query lives in the editor and is read by a host through
 //! [`Emacs::query`]; it never writes to the buffer. `M-%` uses the same two
 //! halves for a substitution: `y` writes the match under the caret, `n`
 //! leaves it, `!` writes the rest and `q` stops. `M-g M-g` asks for a line
@@ -32,7 +34,45 @@
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
 //! back to the host instead of editing.
 
-use pearl_text::{Buffer, Code, Command, Key, KeyMap, Outcome, Query, find, find_all};
+use pearl_text::{Buffer, Code, Command, Key, KeyMap, Outcome, Pattern, Query, find, find_all};
+
+/// A query's matches, with the `\v` prefix opting into the shared lite
+/// dialect. The prefix stays in the query text so the host draws the mark;
+/// only the matching code strips it. A pattern the dialect refuses matches
+/// nothing -- it never falls back to reading the meta characters literally.
+enum Needle {
+    Literal(Vec<char>),
+    Pattern(Pattern),
+    Invalid,
+}
+
+impl Needle {
+    fn of(text: &str) -> Self {
+        match text.strip_prefix("\\v") {
+            Some(source) => match Pattern::compile(source) {
+                Ok(pattern) => Self::Pattern(pattern),
+                Err(_) => Self::Invalid,
+            },
+            None => Self::Literal(text.chars().collect()),
+        }
+    }
+
+    fn find(&self, chars: &[char], from: usize, backward: bool) -> Option<(usize, usize)> {
+        match self {
+            Self::Literal(needle) => find(chars, needle, from, backward),
+            Self::Pattern(pattern) => pattern.find(chars, from, backward),
+            Self::Invalid => None,
+        }
+    }
+
+    fn find_all(&self, chars: &[char]) -> Vec<(usize, usize)> {
+        match self {
+            Self::Literal(needle) => find_all(chars, needle),
+            Self::Pattern(pattern) => pattern.find_all(chars),
+            Self::Invalid => Vec::new(),
+        }
+    }
+}
 
 mod keymap;
 mod kill_ring;
@@ -1020,12 +1060,12 @@ impl Emacs {
         let Some(query) = self.query.as_ref() else {
             return Outcome::Ignored;
         };
-        let needle: Vec<char> = query.text().chars().collect();
-        if needle.is_empty() {
+        let needle = Needle::of(query.text());
+        if matches!(&needle, Needle::Literal(empty) if empty.is_empty()) {
             return self.finish_replace(buffer);
         }
         let chars: Vec<char> = buffer.text().chars().collect();
-        self.replace_spans = find_all(&chars, &needle);
+        self.replace_spans = needle.find_all(&chars);
         if self.replace_spans.is_empty() {
             return self.finish_replace(buffer);
         }
@@ -1231,8 +1271,8 @@ impl Emacs {
             return Outcome::Handled;
         }
         let chars: Vec<char> = buffer.text().chars().collect();
-        let needle: Vec<char> = query.text().chars().collect();
-        let Some((from, to)) = find(&chars, &needle, self.query_origin, query.backward()) else {
+        let needle = Needle::of(query.text());
+        let Some((from, to)) = needle.find(&chars, self.query_origin, query.backward()) else {
             buffer.clear_mark();
             return Outcome::Handled;
         };
@@ -1256,10 +1296,10 @@ impl Emacs {
             return Outcome::Handled;
         }
         let chars: Vec<char> = buffer.text().chars().collect();
-        let needle: Vec<char> = query.text().chars().collect();
+        let needle = Needle::of(query.text());
         let caret = buffer.caret();
         let from = if backward { caret } else { caret + 1 };
-        let Some((start, to)) = find(&chars, &needle, from, backward) else {
+        let Some((start, to)) = needle.find(&chars, from, backward) else {
             return Outcome::Handled;
         };
         buffer.set_caret(start);

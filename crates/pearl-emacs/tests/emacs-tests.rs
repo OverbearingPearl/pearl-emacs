@@ -1382,3 +1382,79 @@ fn given_a_count_when_meta_q_arrives_then_that_many_paragraphs_are_filled() {
     press(&mut emacs, &mut buffer, Key::ch('q').alt());
     assert_eq!(buffer.text(), "aa bb cc\ndd\n\nee ff gg\nhh");
 }
+
+#[rstest]
+fn given_a_v_prefix_in_a_search_when_letters_arrive_then_the_pattern_matches() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("call foo9 and foo12");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, r"\vfoo[0-9]+");
+    assert_eq!(
+        buffer.caret(),
+        5,
+        "the pattern's first match moved the caret"
+    );
+    assert_eq!(
+        buffer.selection(),
+        Some((5, 9)),
+        "the whole match is marked"
+    );
+    assert_eq!(
+        emacs.query().unwrap().text(),
+        r"\vfoo[0-9]+",
+        "the prefix stays visible in the prompt"
+    );
+}
+
+#[rstest]
+fn given_a_search_without_the_prefix_when_metacharacters_arrive_then_they_are_literal() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a.c axc");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "a.c");
+    assert_eq!(buffer.caret(), 0, "a dot without the prefix matches a dot");
+    assert_eq!(
+        buffer.selection(),
+        Some((0, 3)),
+        "only the literal characters"
+    );
+}
+
+#[rstest]
+fn given_a_confirmed_pattern_when_control_s_again_then_it_walks_to_the_next_match() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("foo1 foo22 foo333");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, r"\vfoo[0-9]+");
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    assert_eq!(buffer.caret(), 5, "C-s walked to the next pattern match");
+    assert_eq!(buffer.selection(), Some((5, 10)));
+}
+
+#[rstest]
+fn given_an_unsupported_pattern_when_it_is_typed_then_the_caret_does_not_move() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, r"\v\d");
+    assert_eq!(buffer.caret(), 0, "a refused pattern moves nothing");
+    assert_eq!(buffer.selection(), None, "and leaves no match marked");
+}
+
+#[rstest]
+fn given_a_pattern_replacement_when_all_is_answered_then_every_match_is_written() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a1 b22 c333");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, r"\v[0-9]+");
+    press(&mut emacs, &mut buffer, Key::ch('/'));
+    keys(&mut emacs, &mut buffer, "#");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('!'));
+    assert_eq!(buffer.text(), "a# b# c#", "the pattern replaced every run");
+}

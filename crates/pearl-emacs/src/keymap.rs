@@ -119,7 +119,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "C-s|C-r",
-            "search forward or back; type, C-w adds the next word, C-s again for next, Enter keeps, C-g cancels",
+            "search forward or back; start the query with \\v for a pattern, C-w adds a word, C-s again for next, Enter keeps, C-g cancels",
         ),
         ("M-p|M-n", "in a search, recall older or newer queries"),
         (
