@@ -196,7 +196,9 @@ impl Config {
                 .with_context(|| format!("parsing {}", override_path.display()))?;
             merge(&mut value, over);
         }
-        let cfg: Config = value.try_into().context("interpreting merged configuration")?;
+        let cfg: Config = value
+            .try_into()
+            .context("interpreting merged configuration")?;
         Ok(cfg)
     }
 
@@ -231,7 +233,11 @@ fn merge(base: &mut toml::Value, over: toml::Value) {
     match (base, over) {
         (toml::Value::Table(b), toml::Value::Table(o)) => {
             for (k, v) in o {
-                merge(b.entry(k).or_insert(toml::Value::Table(toml::map::Map::new())), v);
+                merge(
+                    b.entry(k)
+                        .or_insert(toml::Value::Table(toml::map::Map::new())),
+                    v,
+                );
             }
         }
         (b, o) => *b = o,

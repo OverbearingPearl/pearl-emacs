@@ -118,6 +118,23 @@ is what keeps the job honest -- it builds the versions a release is built
 from, so a raised floor is reported instead of being re-resolved down to
 something older that still compiles.
 
+## Weekly download mail
+
+The suite also writes a `Downloads` workflow. Once a week it asks crates.io
+for the download counts of this workspace's crates and mails one table:
+the last seven days the registry reports, the last ninety days and all
+time. The crate list comes from `main-crate` when the config names one,
+otherwise from every workspace member, so a workspace of small libraries
+needs no config edit. A crate the registry does not have is named as
+unpublished and is not counted; a failed lookup is a red job, because a
+broken probe must not look like an unpublished crate.
+
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `NOTIFY_EMAIL` are
+optional. With no host or recipient the job still runs and says in the
+step summary why no mail was sent. Like every other workflow, this one is
+written by `bootstrap.sh` into `.github/`; a project's own jobs belong
+there too, because `--force` replaces that directory as a whole.
+
 ## The checks
 
 There is no committed list. The table is generated from the files in
@@ -136,11 +153,12 @@ count. WARN records never fail a run. Under GitHub Actions the same records
 become workflow annotations.
 
 Three checks shell out to cargo and translate its JSON diagnostics
-(`rustdoc`, `cargo-lint`, `build`); the other twenty read Rust, TOML and
-Markdown through `ci-tools` — blank lines, header comments, comment width,
-banned constructs, crate metadata, module and crate naming, dependency
-direction, MSRV, edition, text hygiene, policy self-consistency, project
-neutrality, doc links, ADR shape, layer order, and orphaned stubs.
+(`rustdoc`, `cargo-lint`, `build`), and a fourth asks rustfmt whether the tree
+is what it would write (`fmt`); the other twenty read Rust, TOML and Markdown
+through `ci-tools` — blank lines, header comments, comment width, banned
+constructs, crate metadata, module and crate naming, dependency direction,
+MSRV, edition, text hygiene, policy self-consistency, project neutrality, doc
+links, ADR shape, layer order, and orphaned stubs.
 
 ## Classes and layers
 
@@ -176,6 +194,7 @@ style.
 ## Layout
 
 ```
+.github/workflows/       this repository's own gate, not a template
 bootstrap.sh            write the project-owned files, once
 run-checks.sh           the lint orchestrator and the generated table
 run-tests.sh            the test gate
@@ -190,7 +209,7 @@ config-export.sh        resolved config as CI_* variables
 deps.sh                 install the external cargo tools, build ci-tools
 config.toml             generic default policy
 lib/                    shell glue: util, project, report, registry, cargo
-checks/                 the 23 checks, discovered by filename
+checks/                 the 24 checks, discovered by filename
 tools/                  ci-tools, the Rust parsing helper
 templates/              what bootstrap writes: Makefile, ci.toml, gitignore,
                         ai-git-commit.json, github/
