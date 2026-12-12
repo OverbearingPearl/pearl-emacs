@@ -1,0 +1,44 @@
+# The keys
+
+The keys a person writing prose reaches for without looking, as a state
+machine.
+
+It is not the whole of Emacs and does not pretend to be: motions, kills, the
+mark, and one undo. What it is, is complete about the difference between an
+editor and a text field: `C-k` kills into a ring the same editor puts back with
+`C-y`, and `M-y` walks back to the kill before that one. `C-Space` plants a mark
+the next kill takes and keeps older marks in a ring; `C-u C-Space` walks back
+through them. `C-/` walks the undo stack with `M-_`, `C-x (` records a keyboard
+macro that `C-x e` plays back, `C-x z` repeats the last command that wrote to
+the buffer, and `C-u` takes a number that repeats the next command — `C-u 3 C-d`
+deletes three characters, `C-u C-f` moves four forward.
+
+The buffer it edits is `pearl-text`'s; the terminal that shows it belongs to
+whoever drives this crate.
+
+`C-s` and `C-r` open an incremental search. Letters grow the query and move the
+caret to each match, `C-w` adds the word after the current match, a second
+`C-s` or `C-r` walks on, `Enter` keeps the match and `C-g` returns to where the
+search began. Inside a live search `M-p` and `M-n` walk confirmed queries, newest
+first. A query never writes to the buffer; the host reads `query()` to draw the
+prompt. A leading `\v` opts into `pearl-text`'s lite pattern dialect.
+
+`M-%` asks for the same two halves with `/` between them, then walks matches:
+`y` writes one, `n` leaves it, `!` writes all the rest, `q` stops. `C-g` and
+`Esc` call the substitution off and bring the hand back. The replacement lives
+in `Query` beside the search, so a host reads `text()` and `replacement()`.
+
+A plain terminal spends `C-s` and `C-r` on XOFF and XON before the editor sees
+them, so an enhanced keyboard is needed for search; `unreachable()` says so in
+words a host can print.
+
+Three keys of emacs's own live here and not in `pearl-text`: `M-u`, `M-l` and
+`M-c` turn a word's case over. `M-t` trades a word with the next one, `M-^` joins
+the line above, and `M-a`/`M-e` move to the start and end of the sentence, a
+count crossing that many. `M-{`/`M-}` move by paragraph, `M-\` takes the spaces
+around the caret, and `M-SPC` leaves one blank.
+
+`C-x h` marks the whole draft; `C-x C-x` trades mark ends; `C-x C-t` trades this
+line with the one above. `C-x r` reads a rectangle: `d` deletes its columns,
+`k` kills them, `t` writes a string on every row, and `y` puts the last killed
+rectangle back.
