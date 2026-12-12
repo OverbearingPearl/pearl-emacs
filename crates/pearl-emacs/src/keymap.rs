@@ -110,6 +110,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-o", "open a line above, the caret staying where it is"),
         ("M-<|M->", "the start and the end of the draft"),
         (
+            "M-g M-g|M-g g",
+            "ask for a line number and go to that line's first character",
+        ),
+        (
             "C-s|C-r",
             "search forward or back; type, C-w adds the next word, C-s again for next, Enter keeps, C-g cancels",
         ),

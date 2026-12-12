@@ -23,7 +23,9 @@
 //! The query lives in the editor and is read by a host through
 //! [`Emacs::query`]; it never writes to the buffer. `M-%` uses the same two
 //! halves for a substitution: `y` writes the match under the caret, `n`
-//! leaves it, `!` writes the rest and `q` stops.
+//! leaves it, `!` writes the rest and `q` stops. `M-g M-g` asks for a line
+//! number and puts the caret on that line's first character; `C-u` can give
+//! the number before the chord.
 //!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
@@ -73,7 +75,8 @@ pub struct Emacs {
     /// same text, which is how `C-k C-k C-y` pastes two lines: the ring is
     /// replaced by any command that is not a kill.
     killing: bool,
-    /// A chord waiting for the key that finishes it: `C-x` is one.
+    /// A chord waiting for the key that finishes it: `C-x`, `C-x r` and
+    /// `M-g` are the ones here.
     pending: Option<char>,
     /// The keys typed since `C-x (`, when a macro is being recorded.
     recording: Option<Vec<Key>>,
@@ -96,9 +99,12 @@ pub struct Emacs {
     /// Whether `C-x z` is playing a command back, so its keys are neither a
     /// new command nor written into a macro recording at the same time.
     repeating: bool,
-    /// The query being typed after `C-s` or `C-r`. A host reads it to draw
-    /// the prompt; the editor owns the query and never writes it to the draft.
+    /// The query being typed after `C-s`, `C-r`, `M-%` or `M-g`. A host reads
+    /// it to draw the prompt; the editor owns it and never writes it to the
+    /// draft.
     query: Option<Query>,
+    /// Whether the live query is `M-g`'s line number rather than a search.
+    goto: bool,
     /// Confirmed searches, oldest first, recalled with `M-p`/`M-n` inside a
     /// live query. `history_at` is the slot the next `M-p` steps back to.
     history: Vec<Query>,
@@ -203,14 +209,24 @@ impl Emacs {
             keys.push(key);
         }
         if let Some(chord) = self.pending.take() {
-            return if chord == 'r' {
-                self.rectangle_command(key, buffer)
-            } else {
-                self.control_x(key, buffer, map)
+            return match chord {
+                'r' => self.rectangle_command(key, buffer),
+                'g' => {
+                    if key.code == Code::Char('g') && !key.ctrl {
+                        self.begin_goto(buffer)
+                    } else {
+                        Outcome::Ignored
+                    }
+                }
+                _ => self.control_x(key, buffer, map),
             };
         }
         if key.code == Code::Char('x') && key.ctrl && !key.alt {
             self.pending = Some('x');
+            return Outcome::Handled;
+        }
+        if key.code == Code::Char('g') && key.alt && !key.ctrl {
+            self.pending = Some('g');
             return Outcome::Handled;
         }
         // C-s and C-r are the search entrance, read before the key table:
@@ -760,6 +776,86 @@ impl Emacs {
         Outcome::Handled
     }
 
+    /// `M-g M-g` (or `M-g g`): ask for a line number. A `C-u` number before
+    /// the chord is already in the prompt, so it can be accepted with enter.
+    fn begin_goto(&mut self, buffer: &mut Buffer) -> Outcome {
+        let mut query = Query::new("Goto line: ", false);
+        if let Some(line) = self.argument.take() {
+            for c in line.to_string().chars() {
+                query.push(c);
+            }
+        }
+        self.digits = false;
+        self.query = Some(query);
+        self.goto = true;
+        self.query_origin = buffer.caret();
+        Outcome::Handled
+    }
+
+    /// One key in the line prompt. Only digits belong there: enter jumps,
+    /// while `C-g` and escape bring the hand back without moving it.
+    fn goto_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        match key.code {
+            Code::Enter => {
+                let Some(query) = self.query.take() else {
+                    return Outcome::Ignored;
+                };
+                self.goto = false;
+                let line = query.text();
+                if line.is_empty() || !line.bytes().all(|b| b.is_ascii_digit()) {
+                    return Outcome::Ignored;
+                }
+                self.goto_line(line.parse::<usize>().unwrap_or(usize::MAX), buffer)
+            }
+            Code::Char('g') if key.ctrl && !key.alt => self.cancel_goto(buffer),
+            Code::Escape => self.cancel_goto(buffer),
+            Code::Backspace => {
+                self.query.as_mut().expect("a query is live").pop();
+                Outcome::Handled
+            }
+            Code::Char(c) if !key.ctrl && !key.alt && c.is_ascii_digit() => {
+                self.query.as_mut().expect("a query is live").push(c);
+                Outcome::Handled
+            }
+            _ => Outcome::Ignored,
+        }
+    }
+
+    fn cancel_goto(&mut self, buffer: &mut Buffer) -> Outcome {
+        self.query = None;
+        self.goto = false;
+        buffer.set_caret(self.query_origin);
+        Outcome::Handled
+    }
+
+    /// Put the caret on the first character of a line, counted from one.
+    /// A number past the end is no move, the same as an empty or bad number.
+    fn goto_line(&mut self, line: usize, buffer: &mut Buffer) -> Outcome {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let target = line.saturating_sub(1);
+        let mut seen = 0;
+        let mut start = 0;
+        for (at, c) in chars.iter().enumerate() {
+            if seen == target {
+                start = at;
+                break;
+            }
+            if *c == '\n' {
+                seen += 1;
+                start = at + 1;
+                if seen == target {
+                    break;
+                }
+            }
+        }
+        if seen != target {
+            return Outcome::Ignored;
+        }
+        buffer.set_caret(start.min(chars.len()));
+        buffer.clear_mark();
+        Outcome::Handled
+    }
+
     /// `M-%`: replace matches one at a time. The two halves are typed like a
     /// search with `/` between them; then each match is answered for.
     fn begin_replace(&mut self, buffer: &mut Buffer) -> Outcome {
@@ -910,6 +1006,9 @@ impl Emacs {
     /// the search from the origin, so a shorter query finds the same match a
     /// longer one did.
     fn query_key(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        if self.goto {
+            return self.goto_key(key, buffer);
+        }
         if self
             .query
             .as_ref()

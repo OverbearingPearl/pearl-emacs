@@ -1123,6 +1123,55 @@ fn given_a_sentence_move_when_meta_a_and_meta_e_are_counted_then_the_number_repe
 }
 
 #[rstest]
+fn given_several_lines_when_meta_g_meta_g_types_a_number_then_the_caret_goes_to_that_line() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\n\ntwo\nthree");
+    buffer.set_caret(9);
+    press(&mut emacs, &mut buffer, Key::ch('g').alt());
+    press(&mut emacs, &mut buffer, Key::ch('g').alt());
+    assert_eq!(
+        emacs.query().expect("a line prompt is live").prompt(),
+        "Goto line: "
+    );
+    press(&mut emacs, &mut buffer, Key::ch('3'));
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::new(Code::Enter)),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.caret(), 5, "line three starts after the blank line");
+}
+
+#[rstest]
+fn given_a_line_argument_when_meta_g_g_arrives_then_the_prompt_is_already_filled() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    buffer.set_caret(9);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('3'));
+    press(&mut emacs, &mut buffer, Key::ch('g').alt());
+    press(&mut emacs, &mut buffer, Key::ch('g'));
+    assert_eq!(emacs.query().expect("a line prompt is live").text(), "3");
+    press(&mut emacs, &mut buffer, Key::new(Code::Enter));
+    assert_eq!(buffer.caret(), 8, "the argument became the line number");
+}
+
+#[rstest]
+fn given_a_goto_prompt_when_control_g_arrives_then_the_caret_stays_where_it_was() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    buffer.set_caret(8);
+    press(&mut emacs, &mut buffer, Key::ch('g').alt());
+    press(&mut emacs, &mut buffer, Key::ch('g').alt());
+    press(&mut emacs, &mut buffer, Key::ch('9'));
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('g').ctrl()),
+        Outcome::Handled
+    );
+    assert!(emacs.query().is_none(), "the line prompt is gone");
+    assert_eq!(buffer.caret(), 8, "a cancelled goto is no motion");
+}
+
+#[rstest]
 fn given_a_confirmed_search_when_a_new_isearch_recalls_it_then_the_text_comes_back() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("alpha beta alpha");
