@@ -1,0 +1,47 @@
+name: CI
+
+# The suite's own gate. It is deliberately not the template in
+# templates/github/workflows: a consumer's workflow bakes in its own paths
+# (`ci/`, `make lint`) and notification secrets, while this repository has
+# `run-checks.sh` at its root and no project to notify about.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: ./run-checks.sh
+
+  # A template that does not parse is a consumer's CI broken on the next
+  # bootstrap, and nothing in the suite reads YAML. actionlint checks the
+  # schema, which is what catches a key like `Runs-on`. Its shellcheck pass is
+  # off: the scripts here are the suite's, checked against bash where they run.
+  templates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.7
+        shell: bash
+        run: |
+          url="https://github.com/rhysd/actionlint/releases/download"
+          curl -fsSL -o /tmp/actionlint.tgz \
+            "$url/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          tar xzf /tmp/actionlint.tgz -C /tmp actionlint
+      - name: Check the workflow templates
+        shell: bash
+        run: /tmp/actionlint -color=false -shellcheck= templates/github/workflows/*.yml

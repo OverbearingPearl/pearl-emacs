@@ -68,8 +68,10 @@ comment. `vendor` is exempt.
 
 ### 05-comment-width
 Comment lines stay within `comment-width` columns (default 80). A line carrying
-a URL is excused. Code lines are not this check's business — `rustfmt` owns
-those.
+a URL is excused. A line is a comment when it opens with `//`, `/*`, `*/`, or a
+`*` followed by a space, which is how a block comment continues. Code lines are
+not this check's business — `rustfmt` owns those — so a `*` packed against an
+expression (a dereference) is never read as a comment.
 
 ### 06-banned-construct
 No line matches a `[[banned]]` regex from the policy. Each match shows the
@@ -162,12 +164,39 @@ invisible once the real module lands and the story passes against it; this
 check reports the stub that should have been deleted. Test code may stub
 freely.
 
+### 23-fmt
+`cargo fmt --all -- --check` finds nothing to change in the workspace at the
+repository root. The formatter is the project's own: the check runs `cargo
+fmt` from the repository, so the toolchain that builds is the one that
+formats, and no `rustfmt.toml` is assumed. A tree with no `Cargo.toml` at its
+root owes nothing. A formatter that cannot run — a missing component, a
+manifest it cannot read — is an ERROR of its own rather than a silent pass.
+
 ## The reports (not checks)
 
 `make size`, `make coverage` and `make perf` print and never fail. `make
 perf-check` is the gated form, run nightly. `make release-check` fails when the
 tag and the declared crate version disagree. These are gates and reports about
 the whole workspace, not per-file findings, so they live outside `checks/`.
+
+The `downloads.yml` workflow is a report on a schedule rather than a make
+target. It asks crates.io for each published crate's daily counts, sums the
+last seven days the registry reports, and mails one table beside the
+registry's own ninety-day and all-time numbers. The daily endpoint returns
+version counts and an `extra_downloads` list; both are summed, because
+leaving the second out makes the week disagree with the registry's own
+`recent_downloads`.
+
+A 404 means the crate is not published yet. That is a state, so the job
+stays green and the summary names the crate without claiming a count. A
+timeout, a 5xx or a rate-limit answer is a failure: turning that into
+"not published" would hide a broken probe behind a green run. Mail is
+configured through `SMTP_HOST`, `SMTP_PORT` (465 for implicit TLS,
+otherwise STARTTLS), `SMTP_USER`, `SMTP_PASS` and `NOTIFY_EMAIL`. Missing
+mail secrets are a choice, not an error; an SMTP outage is logged by the
+mail step's `continue-on-error` and does not fail the run. The crate list
+comes from `main-crate`, or from every workspace member when that config
+key is empty.
 
 ## Adding a check
 

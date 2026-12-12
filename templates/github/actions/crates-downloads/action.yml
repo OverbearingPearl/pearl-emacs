@@ -1,0 +1,106 @@
+name: crates-downloads
+description: >-
+  Mail the crates.io download counts for this workspace once a week. An
+  unpublished crate is silence, not a failure; an unreachable registry is a
+  failure, because a broken probe must not look like an unpublished crate.
+
+inputs:
+  crates:
+    description: >-
+      Space- or comma-separated crate names. Empty means the crate named by
+      main-crate in the project's config, or every workspace member when no
+      main-crate is named.
+    required: false
+    default: ''
+  smtp-host:
+    description: SMTP server. Empty means no mail, and that is not an error.
+    required: false
+    default: ''
+  smtp-port:
+    description: SMTP port; 465 uses implicit TLS, anything else uses STARTTLS.
+    required: false
+    default: '587'
+  smtp-user:
+    description: SMTP user; also the sender address.
+    required: false
+    default: ''
+  smtp-pass:
+    required: false
+    default: ''
+  to:
+    description: Recipient address.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    # config-export.sh is the one place that knows which crate is the face of
+    # this project. A project with no main-crate has every member counted, so
+    # a workspace of small libraries does not need a config edit to be seen.
+    - name: count
+      id: count
+      shell: bash
+      env:
+        CRATES: ${{ inputs.crates }}
+      run: |
+        set -euo pipefail
+        eval "$(ci/config-export.sh)"
+        export CI_MAIN_CRATE
+        python3 "${{ github.action_path }}/count.py"
+
+    # Neither the SMTP host nor the recipient can be read from a step's if:,
+    # so the gate is here, at the action boundary, where both are inputs.
+    - name: mail
+      if: >-
+        steps.count.outputs.published == 'true' &&
+        inputs.smtp-host != '' && inputs.to != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        SMTP_HOST: ${{ inputs.smtp-host }}
+        SMTP_PORT: ${{ inputs.smtp-port }}
+        SMTP_USER: ${{ inputs.smtp-user }}
+        SMTP_PASS: ${{ inputs.smtp-pass }}
+        NOTIFY_TO: ${{ inputs.to }}
+        SUBJECT: ${{ steps.count.outputs.subject }}
+        TEXT: ${{ steps.count.outputs.text }}
+        HTML: ${{ steps.count.outputs.html }}
+      run: python3 "${{ github.action_path }}/mail.py"
+
+    # The three quiet endings -- unpublished, no mail configured, mail handed
+    # over -- look the same in an inbox. Say which one happened, and never
+    # turn an unconfigured mail server into a red run.
+    - name: summary
+      if: always()
+      shell: bash
+      env:
+        OUTCOME: ${{ steps.count.outcome }}
+        PUBLISHED: ${{ steps.count.outputs.published }}
+        REPORT: ${{ steps.count.outputs.report }}
+        WINDOW: ${{ steps.count.outputs.window }}
+        TEXT: ${{ steps.count.outputs.text }}
+        HOST: ${{ inputs.smtp-host }}
+        TO: ${{ inputs.to }}
+      run: |
+        {
+          echo "### crates.io downloads"
+          echo
+          if [ "$OUTCOME" != "success" ]; then
+            echo "- the count failed; see the step log"
+          elif [ "$PUBLISHED" != "true" ]; then
+            echo "- no published crate in this workspace; nothing to report"
+          else
+            echo "- $REPORT (window: $WINDOW)"
+            if [ -z "$HOST" ] || [ -z "$TO" ]; then
+              missing=""
+              [ -n "$HOST" ] || missing="$missing SMTP_HOST"
+              [ -n "$TO" ] || missing="$missing NOTIFY_EMAIL"
+              echo "- mail skipped: not configured (missing$missing); not an error"
+            else
+              echo "- mail handed to the SMTP step; an outage is logged, not fatal"
+            fi
+            echo
+            printf '%s\n' "$TEXT"
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"

@@ -37,6 +37,17 @@ ci_tools_bin() {
     printf '%s\n' "$bin"
 }
 
+# Run the tool's own formatting check and tests. The suite has no project of
+# its own, so a check left to whoever remembers to run it is a check nobody
+# runs. Silent unless it fails.
+ci_tools_self_check() {
+    local suite="$1" out
+    if ! out="$(cd "$suite/tools" && cargo fmt --check 2>&1 && cargo test --quiet 2>&1)"; then
+        printf '%s\n' "$out" >&2
+        return 1
+    fi
+}
+
 # A scratch directory cleaned on exit. Caller sets CI_TMP.
 ci_mktemp() {
     CI_TMP="$(mktemp -d "${TMPDIR:-/tmp}/ci-rust.XXXXXX")"

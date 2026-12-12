@@ -21,7 +21,10 @@ pub fn tracked(root: &Path) -> Result<Vec<String>> {
         .output()
         .context("running git ls-files (is this a git repository?)")?;
     if !out.status.success() {
-        bail!("git ls-files failed: {}", String::from_utf8_lossy(&out.stderr));
+        bail!(
+            "git ls-files failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
     let mut files: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -109,7 +112,11 @@ pub fn cli(cfg: &Config, root: &Path, args: &[String]) -> Result<()> {
         return Ok(());
     }
     for class in CLASSES {
-        let members: Vec<&String> = rows.iter().filter(|(_, c)| *c == class).map(|(f, _)| f).collect();
+        let members: Vec<&String> = rows
+            .iter()
+            .filter(|(_, c)| *c == class)
+            .map(|(f, _)| f)
+            .collect();
         println!("{class} ({}):", members.len());
         for f in members {
             println!("  {f}");
@@ -155,7 +162,10 @@ pub fn explain(cfg: &Config, _root: &Path, args: &[String]) -> Result<()> {
                     println!("  may require: {}", p.may_require.join(", "));
                     println!("  headers require: {}", p.headers_require.join(", "));
                     println!("  headers forbid: {}", p.headers_forbid.join(", "));
-                    println!("  commentary: min {} max {}", p.commentary_min, p.commentary_max);
+                    println!(
+                        "  commentary: min {} max {}",
+                        p.commentary_min, p.commentary_max
+                    );
                 }
             }
         }
