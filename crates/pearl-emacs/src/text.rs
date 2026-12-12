@@ -1,6 +1,77 @@
 //! Pure text and key helpers shared by the editor state machine.
 
 use pearl_text::{Buffer, Code, Command, Key};
+use unicode_width::UnicodeWidthChar;
+
+/// The columns a run of characters takes on a screen. Wide glyphs -- most CJK
+/// characters among them -- cost two, and zero-width ones cost nothing.
+pub(crate) fn display_width(chars: &[char]) -> usize {
+    chars
+        .iter()
+        .map(|&c| UnicodeWidthChar::width(c).unwrap_or(0))
+        .sum()
+}
+
+/// Reflow a paragraph's words into lines of at most `width` columns. The
+/// first line's leading spaces are kept on every line; words are separated by
+/// one space, so no line ends in one. Leading indent and trailing whitespace
+/// are boundaries the caller owns, so only the words between them are folded.
+pub(crate) fn reflow(chars: &[char], width: usize) -> Option<String> {
+    let mut indent_end = 0;
+    while indent_end < chars.len() && matches!(chars[indent_end], ' ' | '\t') {
+        indent_end += 1;
+    }
+    let indent: String = chars[..indent_end].iter().collect();
+    let room = width
+        .saturating_sub(display_width(&chars[..indent_end]))
+        .max(1);
+
+    let mut fold_end = chars.len();
+    while fold_end > indent_end && chars[fold_end - 1].is_whitespace() {
+        fold_end -= 1;
+    }
+    let tail: String = chars[fold_end..].iter().collect();
+
+    let mut words = Vec::new();
+    let mut at = indent_end;
+    while at < fold_end {
+        while at < fold_end && chars[at].is_whitespace() {
+            at += 1;
+        }
+        let from = at;
+        while at < fold_end && !chars[at].is_whitespace() {
+            at += 1;
+        }
+        if from < at {
+            words.push((from, at));
+        }
+    }
+    if words.is_empty() {
+        return None;
+    }
+
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut used = 0;
+    for (from, to) in words {
+        let word: String = chars[from..to].iter().collect();
+        let wide = display_width(&chars[from..to]);
+        if line.is_empty() {
+            line = word;
+            used = wide;
+        } else if used + 1 + wide <= room {
+            line.push(' ');
+            line.push_str(&word);
+            used += 1 + wide;
+        } else {
+            lines.push(format!("{indent}{line}"));
+            line = word;
+            used = wide;
+        }
+    }
+    lines.push(format!("{indent}{line}{tail}"));
+    Some(lines.join("\n"))
+}
 
 /// Where an absolute character index sits as a line and a column. Both are
 /// zero-based, and a break belongs to the line it ends.
@@ -188,6 +259,63 @@ pub(crate) fn paragraph_backward(chars: &[char], from: usize) -> usize {
         line = prev_start;
     }
     0
+}
+
+/// The run of non-blank lines holding `from`, as `start..end` with `end` just
+/// past the last line's break. Blank lines are the fences between paragraphs,
+/// so a caret on one holds a paragraph of its own: that single blank line.
+pub(crate) fn paragraph_span(chars: &[char], from: usize) -> (usize, usize) {
+    fn line_start(chars: &[char], at: usize) -> usize {
+        let mut at = at.min(chars.len());
+        while at > 0 && chars[at - 1] != '\n' {
+            at -= 1;
+        }
+        at
+    }
+    fn line_end(chars: &[char], at: usize) -> usize {
+        let mut at = at.min(chars.len());
+        while at < chars.len() && chars[at] != '\n' {
+            at += 1;
+        }
+        at
+    }
+    let len = chars.len();
+    if len == 0 {
+        return (0, 0);
+    }
+    let from = from.min(len - 1);
+    let blank = |a: usize, b: usize| {
+        chars
+            .get(a..b)
+            .is_some_and(|line| line.iter().all(|c| c.is_whitespace()))
+    };
+    let caret_start = line_start(chars, from);
+    let caret_end = line_end(chars, from);
+    if blank(caret_start, caret_end) {
+        return (caret_start, (caret_end + 1).min(len));
+    }
+    let mut start = caret_start;
+    while start > 0 {
+        let prev_end = start - 1;
+        let prev_start = line_start(chars, prev_end);
+        if blank(prev_start, prev_end) {
+            break;
+        }
+        start = prev_start;
+    }
+    let mut end = caret_end;
+    loop {
+        let next_start = (end + 1).min(len);
+        if next_start >= len {
+            break;
+        }
+        let next_end = line_end(chars, next_start);
+        if blank(next_start, next_end) {
+            break;
+        }
+        end = next_end;
+    }
+    (start, (end + 1).min(len))
 }
 
 /// What emacs means by a word when it turns a case over: letters, digits and

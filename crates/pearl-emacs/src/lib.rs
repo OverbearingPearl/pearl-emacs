@@ -25,7 +25,8 @@
 //! halves for a substitution: `y` writes the match under the caret, `n`
 //! leaves it, `!` writes the rest and `q` stops. `M-g M-g` asks for a line
 //! number and puts the caret on that line's first character; `C-u` can give
-//! the number before the chord.
+//! the number before the chord. `M-q` folds the caret's paragraph into lines
+//! that fit the width the host reports, keeping its indent.
 //!
 //! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
 //! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
@@ -41,7 +42,8 @@ pub use keymap::{help, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
     is_argument_key, is_kill, is_word, line_bounds, line_column, paragraph_backward,
-    paragraph_forward, rectangle_geometry, sentence_end, sentence_start, turn_case,
+    paragraph_forward, paragraph_span, rectangle_geometry, reflow, sentence_end, sentence_start,
+    turn_case,
 };
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
@@ -58,7 +60,10 @@ const MARK_LIMIT: usize = 32;
 /// How many confirmed searches `M-p` and `M-n` can walk back through.
 const QUERY_LIMIT: usize = 32;
 
-#[derive(Debug, Clone, Default)]
+/// The columns `M-q` fills until a host reports the width of its glass.
+const DEFAULT_WIDTH: usize = 80;
+
+#[derive(Debug, Clone)]
 pub struct Emacs {
     /// Older marks, oldest first. The mark the buffer holds is the newest;
     /// `C-u C-Space` walks this ring from the back.
@@ -118,15 +123,60 @@ pub struct Emacs {
     in_replacement: bool,
     replacing: bool,
     replace_spans: Vec<(usize, usize)>,
+    /// The columns `M-q` folds to. The host owns the glass and reports its
+    /// width; until then this is the conventional eighty.
+    width: usize,
 }
 
 /// How deep a replay may nest. A macro that plays itself is a hang, and a
 /// stack the human did not ask for.
 const REPLAY_LIMIT: usize = 32;
 
+impl Default for Emacs {
+    fn default() -> Self {
+        Self {
+            marks: Vec::new(),
+            mark_at: 0,
+            ring: KillRing::new(),
+            yanked: None,
+            killing: false,
+            pending: None,
+            recording: None,
+            last: Vec::new(),
+            depth: 0,
+            argument: None,
+            digits: false,
+            last_command: Vec::new(),
+            change: Vec::new(),
+            repeating: false,
+            query: None,
+            goto: false,
+            history: Vec::new(),
+            history_at: 0,
+            query_origin: 0,
+            rectangle: None,
+            in_replacement: false,
+            replacing: false,
+            replace_spans: Vec::new(),
+            width: DEFAULT_WIDTH,
+        }
+    }
+}
+
 impl Emacs {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// How many columns `M-q` folds to. A host that knows its glass sets
+    /// this; the default is eighty. Zero and one both mean one column.
+    pub fn set_width(&mut self, width: usize) {
+        self.width = width.max(1);
+    }
+
+    /// The width `M-q` fills, for a host that wants to report it.
+    pub fn width(&self) -> usize {
+        self.width
     }
 
     /// What the last kill took, for a host that wants to show it.
@@ -308,6 +358,7 @@ impl Emacs {
             Code::Char(c @ ('{' | '}')) if !key.shift => Some(self.move_paragraph(c, buffer)),
             Code::Char('\\') if !key.shift => Some(self.join_space(buffer, "")),
             Code::Char(' ') if !key.shift => Some(self.join_space(buffer, " ")),
+            Code::Char('q') if !key.shift => Some(self.fill_paragraph(buffer)),
             Code::Char('t') if !key.shift => Some(self.transpose_words(buffer)),
             Code::Char('^') => Some(self.join_up(buffer)),
             Code::Char('%') => Some(self.begin_replace(buffer)),
@@ -422,6 +473,62 @@ impl Emacs {
         buffer.insert(replacement);
         buffer.set_caret(from + replacement.chars().count());
         Outcome::Handled
+    }
+
+    /// `M-q`: fold the words of the caret's paragraph into lines that fit the
+    /// host's width. With a count, fill that many paragraphs downward. Each
+    /// fill is one edit -- one step of the buffer's undo -- and leaves the
+    /// caret on the first word past its indent.
+    fn fill_paragraph(&mut self, buffer: &mut Buffer) -> Outcome {
+        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let mut caret = buffer.caret();
+        let mut outcome = Outcome::Ignored;
+        for step in 0..times {
+            let chars: Vec<char> = buffer.text().chars().collect();
+            if chars.is_empty() {
+                break;
+            }
+            let (from, mut to) = paragraph_span(&chars, caret.min(chars.len().saturating_sub(1)));
+            // The span's break is its right boundary; folding it away would
+            // glue the next paragraph onto this one.
+            while to > from && chars.get(to - 1) == Some(&'\n') {
+                to -= 1;
+            }
+            if from >= to {
+                break;
+            }
+            let Some(filled) = reflow(&chars[from..to], self.width) else {
+                break;
+            };
+            let indent = filled.chars().take_while(|c| c.is_whitespace()).count();
+            let landing = from + indent.min(filled.chars().count());
+            if filled != chars[from..to].iter().collect::<String>() {
+                buffer.set_caret(to);
+                buffer.set_mark(from);
+                buffer.insert(&filled);
+            }
+            // The caret rests on the first word of the paragraph just filled.
+            // To fill the next one, step over this paragraph and its blank
+            // run to the first non-blank line beyond.
+            if step + 1 < times {
+                // Walk past this paragraph to the next non-blank character.
+                let chars: Vec<char> = buffer.text().chars().collect();
+                caret = (from + filled.chars().count()).min(chars.len());
+                while caret < chars.len() && chars[caret] != '\n' {
+                    caret += 1;
+                }
+                caret = (caret + 1).min(chars.len());
+                while caret < chars.len() && chars[caret] == '\n' {
+                    caret += 1;
+                }
+                caret = caret.min(chars.len().saturating_sub(1));
+            } else {
+                caret = landing;
+            }
+            outcome = Outcome::Handled;
+        }
+        buffer.set_caret(caret);
+        outcome
     }
 
     /// `M-t`: the word at or after the caret trades places with the next one.

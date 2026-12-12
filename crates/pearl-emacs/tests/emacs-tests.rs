@@ -1296,3 +1296,89 @@ fn given_no_space_around_the_caret_when_meta_backslash_arrives_then_nothing_chan
     );
     assert_eq!(buffer.text(), "one two");
 }
+
+#[rstest]
+fn given_a_long_paragraph_when_meta_q_arrives_then_its_words_are_folded_to_the_width() {
+    let mut emacs = Emacs::new();
+    emacs.set_width(12);
+    let mut buffer = Buffer::new("one two three four");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('q').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.text(), "one two\nthree four");
+    assert_eq!(buffer.caret(), 0, "the caret sits on the first word");
+}
+
+#[rstest]
+fn given_an_indented_paragraph_when_meta_q_arrives_then_every_line_keeps_the_indent() {
+    let mut emacs = Emacs::new();
+    emacs.set_width(12);
+    let mut buffer = Buffer::new("  one two three");
+    buffer.set_caret(2);
+    press(&mut emacs, &mut buffer, Key::ch('q').alt());
+    assert_eq!(buffer.text(), "  one two\n  three");
+    assert_eq!(buffer.caret(), 2, "the caret sits past the indent");
+}
+
+#[rstest]
+fn given_a_paragraph_between_two_others_when_meta_q_arrives_then_only_it_is_folded() {
+    let mut emacs = Emacs::new();
+    emacs.set_width(8);
+    let mut buffer = Buffer::new("head one two\n\none two three\n\ntail words");
+    buffer.set_caret(14); // inside the middle paragraph
+    press(&mut emacs, &mut buffer, Key::ch('q').alt());
+    assert_eq!(
+        buffer.text(),
+        "head one two\n\none two\nthree\n\ntail words"
+    );
+}
+
+#[rstest]
+fn given_wide_characters_when_meta_q_arrives_then_each_counts_as_two_columns() {
+    let mut emacs = Emacs::new();
+    emacs.set_width(8);
+    let mut buffer = Buffer::new("中文 测试");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('q').alt());
+    assert_eq!(buffer.text(), "中文\n测试");
+}
+
+#[rstest]
+fn given_a_filled_paragraph_when_undo_arrives_then_one_step_restores_it() {
+    let mut emacs = Emacs::new();
+    emacs.set_width(8);
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('q').alt());
+    assert_eq!(buffer.text(), "one two\nthree");
+    buffer.undo();
+    assert_eq!(buffer.text(), "one two three");
+}
+
+#[rstest]
+fn given_a_paragraph_that_fits_when_meta_q_arrives_then_no_undo_step_is_added() {
+    let mut emacs = Emacs::new();
+    emacs.set_width(40);
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('q').alt()),
+        Outcome::Handled
+    );
+    buffer.undo();
+    assert_eq!(buffer.text(), "one two three", "nothing was written");
+}
+
+#[rstest]
+fn given_a_count_when_meta_q_arrives_then_that_many_paragraphs_are_filled() {
+    let mut emacs = Emacs::new();
+    emacs.set_width(8);
+    let mut buffer = Buffer::new("aa bb cc dd\n\nee ff gg hh");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('2'));
+    press(&mut emacs, &mut buffer, Key::ch('q').alt());
+    assert_eq!(buffer.text(), "aa bb cc\ndd\n\nee ff gg\nhh");
+}

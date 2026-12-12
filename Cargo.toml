@@ -12,6 +12,7 @@ authors = ["OverbearingPearl"]
 
 [workspace.dependencies]
 pearl-text = { git = "https://github.com/OverbearingPearl/pearl-text.git", version = "0.1.0" }
+unicode-width = "0.2"
 rstest = "0.26"
 
 [profile.release]

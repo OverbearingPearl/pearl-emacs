@@ -91,6 +91,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "take the horizontal space around the caret, or leave one blank",
         ),
         (
+            "M-q",
+            "fold the caret's paragraph into lines that fit the host's width",
+        ),
+        (
             "M-u|M-l|M-c",
             "upper, lower, or capitalize the region when marked, else the word",
         ),

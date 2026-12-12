@@ -10,6 +10,7 @@ authors.workspace = true
 
 [dependencies]
 pearl-text.workspace = true
+unicode-width.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true
