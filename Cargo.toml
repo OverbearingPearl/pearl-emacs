@@ -15,6 +15,9 @@ pearl-text = { git = "https://github.com/OverbearingPearl/pearl-text.git", versi
 unicode-width = "0.2"
 rstest = "0.26"
 
+[profile.dev.package."*"]
+debug = 0
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
