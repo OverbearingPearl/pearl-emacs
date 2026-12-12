@@ -38,8 +38,8 @@ mod text;
 pub use keymap::{help, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
-    is_argument_key, is_kill, is_word, line_bounds, line_column, rectangle_geometry, sentence_end,
-    sentence_start, turn_case,
+    is_argument_key, is_kill, is_word, line_bounds, line_column, paragraph_backward,
+    paragraph_forward, rectangle_geometry, sentence_end, sentence_start, turn_case,
 };
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
@@ -289,6 +289,9 @@ impl Emacs {
         match key.code {
             Code::Char(c @ ('u' | 'l' | 'c')) if !key.shift => Some(self.case(c, buffer)),
             Code::Char(c @ ('a' | 'e')) if !key.shift => Some(self.move_sentence(c, buffer)),
+            Code::Char(c @ ('{' | '}')) if !key.shift => Some(self.move_paragraph(c, buffer)),
+            Code::Char('\\') if !key.shift => Some(self.join_space(buffer, "")),
+            Code::Char(' ') if !key.shift => Some(self.join_space(buffer, " ")),
             Code::Char('t') if !key.shift => Some(self.transpose_words(buffer)),
             Code::Char('^') => Some(self.join_up(buffer)),
             Code::Char('%') => Some(self.begin_replace(buffer)),
@@ -356,6 +359,53 @@ impl Emacs {
             buffer.set_caret(to);
         }
         outcome
+    }
+
+    /// `M-{` and `M-}`: the first line of the previous and next paragraph,
+    /// their blank runs skipped. An emacs argument crosses that many.
+    fn move_paragraph(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
+        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let mut outcome = Outcome::Ignored;
+        for _ in 0..times {
+            let chars: Vec<char> = buffer.text().chars().collect();
+            let at = buffer.caret();
+            let to = if which == '{' {
+                paragraph_backward(&chars, at)
+            } else {
+                paragraph_forward(&chars, at)
+            };
+            if to != at {
+                outcome = Outcome::Handled;
+            }
+            buffer.set_caret(to);
+        }
+        outcome
+    }
+
+    /// `M-\` takes the horizontal space around the caret away; `M-SPC` leaves
+    /// one blank in its place. Only spaces and tabs on the caret's line are
+    /// touched, so a line break is never joined. With no space to act on the
+    /// command does nothing.
+    fn join_space(&mut self, buffer: &mut Buffer, replacement: &str) -> Outcome {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let caret = buffer.caret().min(chars.len());
+        let is_blank = |c: char| c == ' ' || c == '\t';
+        let mut from = caret;
+        while from > 0 && is_blank(chars[from - 1]) {
+            from -= 1;
+        }
+        let mut to = caret;
+        while to < chars.len() && is_blank(chars[to]) {
+            to += 1;
+        }
+        if from == to {
+            return Outcome::Ignored;
+        }
+        buffer.cut(from, to);
+        buffer.set_caret(from);
+        buffer.insert(replacement);
+        buffer.set_caret(from + replacement.chars().count());
+        Outcome::Handled
     }
 
     /// `M-t`: the word at or after the caret trades places with the next one.

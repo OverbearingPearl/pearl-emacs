@@ -47,6 +47,10 @@ word with the next one, `M-^` joins the line above onto this one, and
 `M-a`/`M-e` move to the start and the end of the sentence the caret sits in,
 a count crossing that many sentences. A stop is `.`, `!` or `?` followed by
 a blank or the end of the draft, so a decimal point does not end a sentence.
+`M-{`/`M-}` move to the first line of the previous and next paragraph, their
+blank runs skipped, and a count crosses that many. `M-\` takes the spaces and
+tabs around the caret away, `M-SPC` leaves one blank in their place; neither
+touches a line break.
 `C-x h` marks the whole draft while `C-x C-x` trades the two ends of a
 mark and `C-x C-t` trades this line with the one above. `C-x r` reads those
 two ends as a rectangle: `d` deletes its columns, `k` kills them into the

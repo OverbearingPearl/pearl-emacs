@@ -83,6 +83,14 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "the start and the end of the sentence, with a count to cross more",
         ),
         (
+            "M-{|M-}",
+            "the start of the previous and next paragraph, blank runs skipped",
+        ),
+        (
+            "M-\\|M-SPC",
+            "take the horizontal space around the caret, or leave one blank",
+        ),
+        (
             "M-u|M-l|M-c",
             "upper, lower, or capitalize the region when marked, else the word",
         ),

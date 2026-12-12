@@ -141,6 +141,55 @@ pub(crate) fn sentence_start(chars: &[char], from: usize) -> usize {
     start
 }
 
+/// The first character of the next paragraph: the first non-blank line below
+/// the one holding `from`, past its blank lines. No next paragraph means the
+/// end of the draft. A blank line holds nothing but whitespace.
+pub(crate) fn paragraph_forward(chars: &[char], from: usize) -> usize {
+    let from = from.min(chars.len());
+    let mut line = chars[from..]
+        .iter()
+        .position(|&c| c == '\n')
+        .map_or(chars.len(), |at| from + at);
+    while line < chars.len() {
+        let next = line + 1;
+        let end = chars[next..]
+            .iter()
+            .position(|&c| c == '\n')
+            .map_or(chars.len(), |at| next + at);
+        if chars[next..end].iter().any(|c| !c.is_whitespace()) {
+            return next;
+        }
+        line = end;
+    }
+    chars.len()
+}
+
+/// The first character of the previous paragraph: the first non-blank line
+/// above the one holding `from`, past its blank lines. No previous paragraph
+/// means the start of the draft.
+pub(crate) fn paragraph_backward(chars: &[char], from: usize) -> usize {
+    let from = from.min(chars.len());
+    let mut line = chars[..from]
+        .iter()
+        .rposition(|&c| c == '\n')
+        .map_or(0, |at| at + 1);
+    while line > 0 {
+        let prev_end = line - 1;
+        let prev_start = chars[..prev_end]
+            .iter()
+            .rposition(|&c| c == '\n')
+            .map_or(0, |at| at + 1);
+        if chars[prev_start..prev_end]
+            .iter()
+            .any(|c| !c.is_whitespace())
+        {
+            return prev_start;
+        }
+        line = prev_start;
+    }
+    0
+}
+
 /// What emacs means by a word when it turns a case over: letters, digits and
 /// underscores. Punctuation is its own word, as in vim.
 pub(crate) fn is_word(c: char) -> bool {

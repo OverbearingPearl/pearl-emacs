@@ -1168,3 +1168,82 @@ fn given_no_search_history_when_meta_p_arrives_then_nothing_is_recalled() {
         "an empty history recalls nothing"
     );
 }
+
+#[rstest]
+fn given_a_caret_in_a_paragraph_when_meta_brace_right_arrives_then_it_moves_to_the_next_paragraph()
+{
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("alpha\n\nbeta\n\ngamma");
+    buffer.set_caret(2);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('}').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.caret(), 7, "the caret reached the next paragraph");
+}
+
+#[rstest]
+fn given_a_caret_at_a_paragraph_start_when_meta_brace_left_arrives_then_it_moves_back() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("alpha\n\nbeta\n\ngamma");
+    buffer.set_caret(13);
+    press(&mut emacs, &mut buffer, Key::ch('{').alt());
+    assert_eq!(
+        buffer.caret(),
+        7,
+        "the caret reached the previous paragraph"
+    );
+}
+
+#[rstest]
+fn given_a_count_when_meta_brace_right_arrives_then_it_crosses_that_many_paragraphs() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("alpha\n\nbeta\n\ngamma");
+    buffer.set_caret(2);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('2'));
+    press(&mut emacs, &mut buffer, Key::ch('}').alt());
+    assert_eq!(buffer.caret(), 13, "two paragraphs were crossed");
+}
+
+#[rstest]
+fn given_spaces_around_the_caret_when_meta_backslash_arrives_then_they_are_removed() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one    two");
+    buffer.set_caret(5);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('\\').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.text(), "onetwo", "the horizontal space went away");
+    assert_eq!(buffer.caret(), 3);
+}
+
+#[rstest]
+fn given_spaces_around_the_caret_when_meta_space_arrives_then_one_space_stays() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one    two");
+    buffer.set_caret(5);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch(' ').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        buffer.text(),
+        "one two",
+        "the run was squeezed to one space"
+    );
+    assert_eq!(buffer.caret(), 4);
+}
+
+#[rstest]
+fn given_no_space_around_the_caret_when_meta_backslash_arrives_then_nothing_changes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(1);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('\\').alt()),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.text(), "one two");
+}
