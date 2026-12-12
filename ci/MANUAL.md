@@ -198,6 +198,18 @@ mail step's `continue-on-error` and does not fail the run. The crate list
 comes from `main-crate`, or from every workspace member when that config
 key is empty.
 
+The `crates-status` action asks the same registry the same question without
+mailing anybody. It writes outputs instead: `exists` is true when at least
+one probed crate is published, `all_published` is true only when every one
+is, and `published` and `unpublished` are comma-separated names. `focus` is
+the main crate when it is published and otherwise the first published crate;
+`page`, `version`, `recent` and `all_time` describe that crate, and `report`
+and `text` describe the probe as a whole. A 404 is still a green state and a
+failed request is still a red job. The action takes an optional explicit
+`crates` input, so a caller can ask about a fixed set without touching the
+project config. No workflow in the suite calls it yet; it is the shared
+probe that a publish-notification workflow can build on.
+
 ## Adding a check
 
 Drop `checks/NN-name.sh` into the suite (a project that wants a private check

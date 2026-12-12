@@ -1,0 +1,80 @@
+name: crates-status
+description: >-
+  Ask crates.io which of this workspace's crates are published. Not published
+  is a state, not a failure; a failed lookup is a failure, because a broken
+  probe must not look like an unpublished crate.
+
+inputs:
+  crates:
+    description: >-
+      Space- or comma-separated crate names. Empty means the crate named by
+      main-crate in the project's config, or every workspace member when no
+      main-crate is named.
+    required: false
+    default: ''
+
+outputs:
+  crates:
+    description: Comma-separated list of crate names that were probed.
+    value: ${{ steps.probe.outputs.crates }}
+  main:
+    description: The main crate from the config, or empty when none is named.
+    value: ${{ steps.probe.outputs.main }}
+  focus:
+    description: >-
+      The main crate when it is published, otherwise the first published
+      crate. Empty when none is published. Use this for links and versions.
+    value: ${{ steps.probe.outputs.focus }}
+  exists:
+    description: "'true' when at least one probed crate is published."
+    value: ${{ steps.probe.outputs.exists }}
+  all_published:
+    description: "'true' when every probed crate is published."
+    value: ${{ steps.probe.outputs.all_published }}
+  published:
+    description: Comma-separated names of the published crates.
+    value: ${{ steps.probe.outputs.published }}
+  unpublished:
+    description: Comma-separated names of crates the registry does not have.
+    value: ${{ steps.probe.outputs.unpublished }}
+  published_count:
+    description: Number of published crates.
+    value: ${{ steps.probe.outputs.published_count }}
+  unpublished_count:
+    description: Number of crates that are not published yet.
+    value: ${{ steps.probe.outputs.unpublished_count }}
+  page:
+    description: The registry page for the focus crate, or empty.
+    value: ${{ steps.probe.outputs.page }}
+  version:
+    description: The registry's newest version for the focus crate, or empty.
+    value: ${{ steps.probe.outputs.version }}
+  recent:
+    description: The registry's ninety-day count for the focus crate, or empty.
+    value: ${{ steps.probe.outputs.recent }}
+  all_time:
+    description: The registry's all-time count for the focus crate, or empty.
+    value: ${{ steps.probe.outputs.all_time }}
+  report:
+    description: One-line summary of the probe, for logs and mail subjects.
+    value: ${{ steps.probe.outputs.report }}
+  time:
+    description: When the status was retrieved, UTC.
+    value: ${{ steps.probe.outputs.time }}
+  text:
+    description: Multi-line summary of published and unpublished crates.
+    value: ${{ steps.probe.outputs.text }}
+
+runs:
+  using: composite
+  steps:
+    - name: probe crates.io
+      id: probe
+      shell: bash
+      env:
+        CRATES: ${{ inputs.crates }}
+      run: |
+        set -euo pipefail
+        eval "$(ci/config-export.sh)"
+        export CI_MAIN_CRATE
+        python3 "${{ github.action_path }}/status.py"

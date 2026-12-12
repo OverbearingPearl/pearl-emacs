@@ -118,6 +118,20 @@ is what keeps the job honest -- it builds the versions a release is built
 from, so a raised floor is reported instead of being re-resolved down to
 something older that still compiles.
 
+## Crate status
+
+The suite also provides a `crates-status` composite action. It asks crates.io
+which of the project's crates are published and exposes the answer as outputs:
+`exists` for at least one, `all_published` for every one, plus the published
+and unpublished names, a one-line `report`, and the focus crate's page,
+version and counts. The crate list follows the same rule as the download
+report: explicit input, then `main-crate`, then every workspace member.
+
+A 404 is a state and stays green. A failed lookup fails the job, because a
+broken probe must not look like an unpublished crate. No workflow in the
+suite consumes the action yet; it is the shared probe for publish
+notifications and any other stage that needs to know what the registry has.
+
 ## Weekly download mail
 
 The suite also writes a `Downloads` workflow. Once a week it asks crates.io
