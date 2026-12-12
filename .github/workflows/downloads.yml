@@ -1,0 +1,48 @@
+name: Downloads
+
+# The one mail in this suite that is a number rather than an event: what
+# crates.io served for this workspace's crates over the last seven days it
+# has recorded. Weekly, because the count moves slowly and a daily mail
+# would be the same sentence with a new timestamp.
+#
+# A crate that is not published yet is silence, not a failure. A failed
+# lookup is a failure: a broken probe must not look like an unpublished
+# crate. Secrets are optional -- absent ones mean no mail, never a red run:
+#   SMTP_HOST  SMTP_PORT  SMTP_USER  SMTP_PASS  NOTIFY_EMAIL
+on:
+  schedule:
+    # Mondays, 04:40 UTC: after the nightly perf gate at 04:00.
+    - cron: '40 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: downloads-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/crates-downloads
+        with:
+          smtp-host: ${{ secrets.SMTP_HOST }}
+          smtp-port: ${{ secrets.SMTP_PORT }}
+          smtp-user: ${{ secrets.SMTP_USER }}
+          smtp-pass: ${{ secrets.SMTP_PASS }}
+          to: ${{ secrets.NOTIFY_EMAIL }}
+
+      - if: failure()
+        uses: ./.github/actions/notify-failure
+        with:
+          stage: downloads
+          smtp-host: ${{ secrets.SMTP_HOST }}
+          smtp-port: ${{ secrets.SMTP_PORT }}
+          smtp-user: ${{ secrets.SMTP_USER }}
+          smtp-pass: ${{ secrets.SMTP_PASS }}
+          to: ${{ secrets.NOTIFY_EMAIL }}
