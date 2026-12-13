@@ -80,4 +80,7 @@ jobs:
               cp "$file" "out/$stem-$tag-$target$ext"
             done
           done
-          gh release upload "$tag" out/* --clobber
+          # No checkout in this job, so gh cannot discover the repository
+          # from a working tree; name it explicitly.
+          repo="$GITHUB_REPOSITORY"
+          gh release upload "$tag" --repo "$repo" out/* --clobber
