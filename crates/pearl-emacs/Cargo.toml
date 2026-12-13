@@ -1,6 +1,6 @@
 [package]
 name = "pearl-emacs"
-description = "Emacs's text-editing keys as a state machine, with a table the host can rewrite"
+description = "Emacs's text-editing keys as a state machine, with a table the host can rewrite."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
