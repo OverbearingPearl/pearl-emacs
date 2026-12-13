@@ -52,15 +52,18 @@ jobs:
     needs: dist
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - name: collect
         uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: attach to the release
+
+      - name: name artifacts for their platform
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
@@ -80,7 +83,9 @@ jobs:
               cp "$file" "out/$stem-$tag-$target$ext"
             done
           done
-          # No checkout in this job, so gh cannot discover the repository
-          # from a working tree; name it explicitly.
-          repo="$GITHUB_REPOSITORY"
-          gh release upload "$tag" --repo "$repo" out/* --clobber
+
+      - name: publish
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          generate_release_notes: true
