@@ -30,9 +30,19 @@
 //! the number before the chord. `M-q` folds the caret's paragraph into lines
 //! that fit the width the host reports, keeping its indent.
 //!
-//! The key table is the host's to rewrite. `pearl_emacs::map()` is a default,
-//! not a law: bind `⏎` to [`Command::Submit`] and the editor hands that key
-//! back to the host instead of editing.
+//! `M-@` plants a mark at the caret and walks to the end of the word there;
+//! another `M-@` takes one more word without moving the mark, and any other
+//! stroke ends the run. `M-h` marks the caret's paragraph. `C-M-@` marks the
+//! balanced pair under the caret, or the word where no pair exists. `C-x u`
+//! is undo's other door and takes a count the same way `C-/` does.
+//!
+//! Sequences belong to the editor, not to the key table: `C-x`, `C-x r` and
+//! `M-g` are half commands until their last key arrives, and a host reads
+//! [`Emacs::pending`] to say so on screen. A two-key verb cannot be rebound
+//! one half at a time, so a table claiming to bind it would only lie. The
+//! table is still the host's to rewrite for single keys: `pearl_emacs::map()`
+//! is a default, not a law: bind `⏎` to [`Command::Submit`] and the editor
+//! hands that key back to the host instead of editing.
 
 use pearl_text::{Buffer, Code, Command, Key, KeyMap, Outcome, Pattern, Query, find, find_all};
 
@@ -83,7 +93,7 @@ pub use kill_ring::KillRing;
 use text::{
     fills_ring, is_argument_key, is_kill, is_word, line_bounds, line_column, paragraph_backward,
     paragraph_forward, paragraph_span, rectangle_geometry, reflow, sentence_end, sentence_start,
-    turn_case,
+    sexp_span, turn_case, word_end,
 };
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
@@ -123,6 +133,9 @@ pub struct Emacs {
     /// A chord waiting for the key that finishes it: `C-x`, `C-x r` and
     /// `M-g` are the ones here.
     pending: Option<char>,
+    /// Whether the last stroke was `M-@`, so another one extends the mark
+    /// already planted instead of planting a new one at the new caret.
+    marking_words: bool,
     /// The keys typed since `C-x (`, when a macro is being recorded.
     recording: Option<Vec<Key>>,
     /// The keys of the last finished macro, which `C-x e` plays.
@@ -181,6 +194,7 @@ impl Default for Emacs {
             yanked: None,
             killing: false,
             pending: None,
+            marking_words: false,
             recording: None,
             last: Vec::new(),
             depth: 0,
@@ -244,11 +258,25 @@ impl Emacs {
         self.query.as_ref()
     }
 
+    /// The prefix waiting for its finishing key, for a host that wants to
+    /// say on screen that a chord is half done. `x` is `C-x`, `r` is
+    /// `C-x r`, `g` is `M-g`. A host that draws pending keys reads this the
+    /// same way it reads vim's.
+    pub fn pending(&self) -> Option<char> {
+        self.pending
+    }
+
     /// Answer one key. The wrapper keeps the keys of the last command that
     /// wrote to the buffer, so `C-x z` can do it again; keys arriving from a
     /// replay go straight to `handle_one` and never become a command of their
     /// own.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        // A run of `M-@` extends one mark; any other stroke ends the run.
+        // Checked before the early returns so a query or a replay cannot
+        // leave the next `M-@` extending a mark the hand has forgotten.
+        if !(key.alt && !key.ctrl && key.code == Code::Char('@')) {
+            self.marking_words = false;
+        }
         if self.repeating || self.depth > 0 || self.query.is_some() || self.rectangle.is_some() {
             return self.handle_one(key, buffer, map);
         }
@@ -329,6 +357,11 @@ impl Emacs {
             self.pending = Some('g');
             return Outcome::Handled;
         }
+        // `C-M-@` marks the balanced expression under the caret. The
+        // buffer's vocabulary has no sexp, so this verb is the editor's.
+        if key.ctrl && key.alt && key.code == Code::Char('@') {
+            return self.mark_sexp(buffer);
+        }
         // C-s and C-r are the search entrance, read before the key table:
         // the table's C-r is undo, and that is not what it means in a query.
         if let Code::Char(c @ ('s' | 'r')) = key.code {
@@ -403,6 +436,8 @@ impl Emacs {
             return None;
         }
         match key.code {
+            Code::Char('@') if !key.shift => Some(self.mark_word(buffer)),
+            Code::Char('h') if !key.shift => Some(self.mark_paragraph(buffer)),
             Code::Char(c @ ('u' | 'l' | 'c')) if !key.shift => Some(self.case(c, buffer)),
             Code::Char(c @ ('a' | 'e')) if !key.shift => Some(self.move_sentence(c, buffer)),
             Code::Char(c @ ('{' | '}')) if !key.shift => Some(self.move_paragraph(c, buffer)),
@@ -414,6 +449,57 @@ impl Emacs {
             Code::Char('%') => Some(self.begin_replace(buffer)),
             _ => None,
         }
+    }
+
+    /// `M-@`: put the mark where the caret is and walk to the end of the
+    /// word there. Another `M-@` walks one more word without moving the
+    /// mark, which is how a hand takes several words at once.
+    fn mark_word(&mut self, buffer: &mut Buffer) -> Outcome {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let caret = buffer.caret();
+        let end = word_end(&chars, caret);
+        if end == caret {
+            return Outcome::Ignored;
+        }
+        // `set_caret` lifts a mark, so the anchor is read first and planted
+        // again after the move. A run keeps the mark from its first stroke;
+        // a fresh stroke anchors where the caret stood before it.
+        let from = if self.marking_words {
+            buffer.mark()
+        } else {
+            None
+        }
+        .unwrap_or(caret);
+        buffer.set_caret(end);
+        buffer.set_mark(from);
+        self.marking_words = true;
+        Outcome::Handled
+    }
+
+    /// `M-h`: mark the paragraph the caret sits in, from its first line to
+    /// the break past its last, the same span `M-q` folds.
+    fn mark_paragraph(&mut self, buffer: &mut Buffer) -> Outcome {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let (from, to) = paragraph_span(&chars, buffer.caret());
+        if from == to {
+            return Outcome::Ignored;
+        }
+        buffer.set_caret(to);
+        buffer.set_mark(from);
+        Outcome::Handled
+    }
+
+    /// `C-M-@`: mark the balanced pair under the caret, or the next one
+    /// ahead. With no pair in the draft it marks a word instead, so the key
+    /// always does the closest thing this editor has to an expression.
+    fn mark_sexp(&mut self, buffer: &mut Buffer) -> Outcome {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let Some((from, to)) = sexp_span(&chars, buffer.caret()) else {
+            return self.mark_word(buffer);
+        };
+        buffer.set_caret(to);
+        buffer.set_mark(from);
+        Outcome::Handled
     }
 
     /// `M-u`, `M-l`, `M-c`: with a mark, change the case of the region; with
@@ -681,6 +767,9 @@ impl Emacs {
                 let keys = self.last.clone();
                 self.replay(&keys, buffer, map)
             }
+            // `C-x u` is emacs's other undo door. It takes the same count
+            // `C-/` does, so a hand that learned either keeps both.
+            Code::Char('u') | Code::Char('U') => self.run(Command::Undo, buffer),
             Code::Char('z') => self.repeat_command(buffer, map),
             Code::Char('h') | Code::Char('H') => {
                 // The whole draft, from its first letter to its last.
@@ -689,7 +778,11 @@ impl Emacs {
                 buffer.last();
                 Outcome::Handled
             }
-            Code::Char('x') | Code::Char('X') if key.ctrl => {
+            // The letter after `C-x` carries no Ctrl of its own: the prefix
+            // already said "command", and the other entries in this table
+            // never asked for a second modifier. A held Ctrl still works, so
+            // the way emacs writes these chords reads the same here.
+            Code::Char('x') | Code::Char('X') => {
                 // C-x C-x: the caret and the mark trade places, which is how a
                 // hand goes back to what it marked.
                 let mark = buffer.mark().unwrap_or(buffer.caret());
@@ -698,7 +791,7 @@ impl Emacs {
                 buffer.set_mark(caret);
                 Outcome::Handled
             }
-            Code::Char('t') | Code::Char('T') if key.ctrl => self.transpose_lines(buffer),
+            Code::Char('t') | Code::Char('T') => self.transpose_lines(buffer),
             // `C-x r` is emacs's rectangle prefix; the third key says whether
             // to delete, kill, or write a string on every row.
             Code::Char('r') | Code::Char('R') => {

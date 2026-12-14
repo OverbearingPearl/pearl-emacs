@@ -38,7 +38,19 @@ the line above, and `M-a`/`M-e` move to the start and end of the sentence, a
 count crossing that many. `M-{`/`M-}` move by paragraph, `M-\` takes the spaces
 around the caret, and `M-SPC` leaves one blank.
 
-`C-x h` marks the whole draft; `C-x C-x` trades mark ends; `C-x C-t` trades this
-line with the one above. `C-x r` reads a rectangle: `d` deletes its columns,
-`k` kills them, `t` writes a string on every row, and `y` puts the last killed
-rectangle back.
+`C-x h` marks the whole draft; `M-@` marks the word at the caret and `M-h` the
+caret's paragraph. Another `M-@` extends the same mark one word further; any
+other key ends the run, so a later `M-@` starts fresh. `C-M-@` marks the
+balanced pair under the caret (or the word when there is no pair), and a plain
+terminal cannot carry it because `C-@` folds into NUL. `C-x C-x` trades mark
+ends; `C-x C-t` trades this line with the one above. `C-x u` is another door to
+undo, taking a count the way `C-/` does. `C-x r` reads a rectangle: `d` deletes
+its columns, `k` kills them, `t` writes a string on every row, and `y` puts the
+last killed rectangle back.
+
+The letter after `C-x` needs no second Ctrl, though holding one still works:
+`C-x x` and `C-x C-x` are the same command, as are `C-x t` and `C-x C-t`.
+
+Sequences are the editor's own state, not the key table's: `C-x`, `C-x r` and
+`M-g` wait for a finishing key, and a host reads `pending()` to show that a
+chord is half done. A two-key verb cannot be rebound one half at a time.

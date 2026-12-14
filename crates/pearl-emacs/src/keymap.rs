@@ -64,6 +64,15 @@ pub fn unreachable(encoding: Encoding) -> Vec<Unreachable> {
                 found.push(Unreachable { key, why });
             }
         }
+        // `C-M-@` needs both modifiers on @; a plain terminal folds C-@ to
+        // NUL, the byte it already spends on C-Space, before Alt can count.
+        let key = Key::ch('@').ctrl().alt();
+        if !found.iter().any(|seen| seen.key == key) {
+            found.push(Unreachable {
+                key,
+                why: "C-@ arrives as NUL, like C-Space",
+            });
+        }
     }
     found
 }
@@ -107,6 +116,14 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("M-y", "put back the kill before the one just put back"),
         ("C-w|M-w", "cut and copy the marked words"),
         ("M-d|M-\u{232b}", "kill the next word and the word behind"),
+        (
+            "M-@|M-h",
+            "mark the next word, or the caret's paragraph; another M-@ takes one more word",
+        ),
+        (
+            "C-M-@",
+            "mark the balanced pair under the caret, or the word when there is none",
+        ),
         ("C-u|C-3", "a number: do the next command that many times"),
         ("C-0 C-k", "kill back to the start of the line"),
         ("C-d", "delete the character under the caret"),
@@ -126,7 +143,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "M-%",
             "replace matches one at a time: y writes, n skips, ! all, q stops",
         ),
-        ("C-/", "undo"),
+        ("C-/|C-x u", "undo"),
         ("M-_", "put back what undo took"),
         ("C-x (|C-x )", "begin and end a keyboard macro"),
         ("C-x e", "play the last keyboard macro"),

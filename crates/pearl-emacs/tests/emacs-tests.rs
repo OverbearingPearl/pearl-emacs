@@ -1533,3 +1533,174 @@ fn given_a_kill_then_words_fed_from_outside_when_yank_arrives_then_the_fed_words
     emacs.feed_words("outside");
     assert_eq!(emacs.killed(), "outside");
 }
+
+// The mark keys and the C-x family, as a host finds them.
+
+#[rstest]
+fn given_words_when_meta_at_arrives_then_the_first_word_is_marked() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('@').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.mark(), Some(0), "mark-word did not plant a mark");
+    assert_eq!(buffer.caret(), 3, "the caret did not reach the word's end");
+    assert_eq!(buffer.selection(), Some((0, 3)));
+}
+
+#[rstest]
+fn given_a_marked_word_when_meta_at_arrives_again_then_the_mark_extends() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    assert_eq!(buffer.mark(), Some(0), "a second mark-word moved the mark");
+    assert_eq!(
+        buffer.caret(),
+        7,
+        "the caret did not extend to the next word"
+    );
+    assert_eq!(buffer.selection(), Some((0, 7)));
+}
+
+#[rstest]
+fn given_text_after_a_marked_word_when_a_motion_arrives_then_another_meta_at_starts_fresh() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    assert_eq!(buffer.mark(), Some(4), "the old mark-word run did not end");
+    assert_eq!(buffer.caret(), 7);
+}
+
+#[rstest]
+fn given_paragraphs_when_meta_h_arrives_then_the_caret_s_paragraph_is_marked() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two\n\nthree four");
+    buffer.set_caret(1);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('h').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        buffer.selection(),
+        Some((0, 8)),
+        "the paragraph was not marked"
+    );
+}
+
+#[rstest]
+fn given_a_kill_when_control_x_u_arrives_then_the_edit_is_taken_back() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
+    assert_eq!(buffer.text(), "one ");
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('u'));
+    assert_eq!(buffer.text(), "one two", "C-x u did not undo the kill");
+}
+
+#[rstest]
+fn given_a_kill_when_control_x_control_u_arrives_then_the_edit_is_taken_back() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    assert_eq!(buffer.text(), "one two", "C-x C-u did not undo the kill");
+}
+
+#[rstest]
+fn given_a_mark_when_control_x_x_arrives_without_control_then_the_ends_trade() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    buffer.toggle_mark();
+    buffer.last();
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('x'));
+    assert_eq!(buffer.caret(), 0, "C-x x did not trade the ends");
+}
+
+#[rstest]
+fn given_a_prefix_when_pending_is_read_then_it_names_the_key_still_waited_for() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one");
+    assert_eq!(emacs.pending(), None);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    assert_eq!(emacs.pending(), Some('x'), "C-x is not waiting");
+    press(&mut emacs, &mut buffer, Key::ch('h'));
+    assert_eq!(emacs.pending(), None, "the prefix outlived its command");
+}
+
+#[rstest]
+fn given_the_emacs_help_when_it_is_read_then_the_mark_keys_are_named() {
+    let rows = pearl_emacs::help();
+    let keys: Vec<&str> = rows.iter().map(|(keys, _)| *keys).collect();
+    for named in ["M-@", "M-h", "C-x u"] {
+        assert!(
+            keys.iter().any(|row| row.contains(named)),
+            "{named} is not in the help: {keys:?}"
+        );
+    }
+}
+
+#[rstest]
+fn given_a_plain_terminal_when_unreachable_is_asked_then_control_meta_at_is_reported() {
+    let found = pearl_emacs::unreachable(Encoding::Plain);
+    assert!(
+        found.iter().any(|row| row.key == Key::ch('@').ctrl().alt()),
+        "C-M-@ is missing from the unreachable keys"
+    );
+}
+
+#[rstest]
+fn given_a_pair_when_control_meta_at_arrives_then_the_whole_pair_is_marked() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("call (one two) next");
+    buffer.set_caret(7);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('@').ctrl().alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.selection(), Some((5, 14)), "the pair was not marked");
+}
+
+#[rstest]
+fn given_no_pair_when_control_meta_at_arrives_then_a_word_is_marked() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('@').ctrl().alt()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        buffer.selection(),
+        Some((0, 3)),
+        "no word stood in for a pair"
+    );
+}
+
+#[rstest]
+fn given_a_marked_word_when_control_w_arrives_then_the_word_goes_to_the_ring() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    press(&mut emacs, &mut buffer, Key::ch('w').ctrl());
+    assert_eq!(
+        buffer.text(),
+        " three",
+        "only the two marked words should go"
+    );
+    assert_eq!(emacs.killed(), "one two");
+}

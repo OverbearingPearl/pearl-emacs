@@ -324,6 +324,82 @@ pub(crate) fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// The end of the word at or after `from`, the way `M-@` walks: a caret
+/// inside a word goes to that word's end, one on punctuation finds the next
+/// word and goes to its end.
+pub(crate) fn word_end(chars: &[char], from: usize) -> usize {
+    let mut at = from.min(chars.len());
+    if at < chars.len() && is_word(chars[at]) {
+        while at < chars.len() && is_word(chars[at]) {
+            at += 1;
+        }
+    } else {
+        while at < chars.len() && !is_word(chars[at]) {
+            at += 1;
+        }
+        while at < chars.len() && is_word(chars[at]) {
+            at += 1;
+        }
+    }
+    at
+}
+
+/// The balanced pair holding `from`, or the next one after it. A pair is the
+/// closest thing a draft of prose and code has to emacs's sexp; a word stands
+/// in when there is no pair.
+pub(crate) fn sexp_span(chars: &[char], from: usize) -> Option<(usize, usize)> {
+    let opener = |c: char| matches!(c, '(' | '[' | '{');
+    let closer = |c: char| matches!(c, ')' | ']' | '}');
+
+    // Crossing closers backwards, the first opener left unmatched holds the
+    // caret. A caret outside every pair finds the next opener ahead.
+    let mut depth = 0usize;
+    let mut at = from.min(chars.len());
+    while at > 0 {
+        at -= 1;
+        let c = chars[at];
+        if closer(c) {
+            depth += 1;
+        } else if opener(c) {
+            if depth == 0 {
+                return matching_close(chars, at);
+            }
+            depth -= 1;
+        }
+    }
+    let mut at = from.min(chars.len());
+    while at < chars.len() {
+        if opener(chars[at]) {
+            return matching_close(chars, at);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn matching_close(chars: &[char], open: usize) -> Option<(usize, usize)> {
+    let expected = match chars[open] {
+        '(' => ')',
+        '[' => ']',
+        _ => '}',
+    };
+    let mut depth = 0usize;
+    let mut at = open + 1;
+    while at < chars.len() {
+        let c = chars[at];
+        if matches!(c, '(' | '[' | '{') {
+            depth += 1;
+        } else if matches!(c, ')' | ']' | '}') {
+            if depth == 0 {
+                return (c == expected).then_some((open, at + 1));
+            }
+            depth -= 1;
+        }
+        at += 1;
+    }
+    None
+}
+
 /// A key that takes a number for the next command: `C-u`, or a digit held
 /// with a modifier. A bare digit is a letter to write, not an argument.
 pub(crate) fn is_argument_key(key: Key) -> bool {

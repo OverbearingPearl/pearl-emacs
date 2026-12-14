@@ -53,13 +53,22 @@ a blank or the end of the draft, so a decimal point does not end a sentence.
 blank runs skipped, and a count crosses that many. `M-\` takes the spaces and
 tabs around the caret away, `M-SPC` leaves one blank in their place; neither
 touches a line break.
-`C-x h` marks the whole draft while `C-x C-x` trades the two ends of a
-mark and `C-x C-t` trades this line with the one above. `C-x r` reads those
-two ends as a rectangle: `d` deletes its columns, `k` kills them into the
-ring, and `t` asks for a string and writes it on every row. `C-x r y` puts
-the last killed rectangle back, one row per line from the caret's column;
-a kill stored the rows with breaks between them, so what comes back is the
-same shape, and lines past the end of the draft are left alone.
+`C-x h` marks the whole draft; `M-@` marks the word at the caret and `M-h`
+the caret's paragraph. A second `M-@` takes one more word without moving the
+mark, and any other key starts a fresh run. `C-M-@` marks the balanced pair
+under the caret, falling back to a word where there is no pair. `C-x C-x`
+trades the two ends of a mark and `C-x C-t` trades this line with the one
+above; the letter after `C-x` needs no second Ctrl. `C-x u` walks the same
+undo stack as `C-/`. `C-x r` reads the mark and the caret as a rectangle:
+`d` deletes its columns, `k` kills them into the ring, and `t` asks for a
+string and writes it on every row. `C-x r y` puts the last killed rectangle
+back, one row per line from the caret's column; a kill stored the rows with
+breaks between them, so what comes back is the same shape, and lines past
+the end of the draft are left alone.
+
+A chord is the editor's state, not the key table's: `C-x`, `C-x r` and `M-g`
+wait for a finishing key, and a host reads `pending()` to say so on screen.
+A two-key verb cannot be rebound one half at a time.
 
 ## Versions
 
