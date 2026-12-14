@@ -1458,3 +1458,31 @@ fn given_a_pattern_replacement_when_all_is_answered_then_every_match_is_written(
     press(&mut emacs, &mut buffer, Key::ch('!'));
     assert_eq!(buffer.text(), "a# b# c#", "the pattern replaced every run");
 }
+
+#[rstest]
+fn given_words_fed_from_outside_when_control_y_arrives_then_the_words_land_in_the_draft() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(4);
+    emacs.feed_words("hello ");
+    press(&mut emacs, &mut buffer, Key::ch('y').ctrl());
+    assert_eq!(buffer.text(), "one hello two");
+}
+
+#[rstest]
+fn given_words_fed_from_outside_when_control_y_arrives_then_the_ring_keeps_them() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one");
+    emacs.feed_words("hello");
+    press(&mut emacs, &mut buffer, Key::ch('y').ctrl());
+    assert_eq!(emacs.killed(), "hello");
+}
+
+#[rstest]
+fn given_a_kill_then_words_fed_from_outside_when_yank_arrives_then_the_fed_words_win() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
+    emacs.feed_words("outside");
+    assert_eq!(emacs.killed(), "outside");
+}

@@ -229,6 +229,16 @@ impl Emacs {
         &self.ring
     }
 
+    /// Put words from outside the editor into the kill ring, so the next
+    /// `C-y` yanks them exactly as it yanks a `C-w` or a `C-k`. The surface
+    /// calls this for text it read off the system clipboard: the editor keeps
+    /// owning how a yank lands, and a fresh feed starts a new ring entry
+    /// rather than joining the last kill. `M-y` still walks back to that
+    /// earlier kill, so the feed does not erase what was killed before.
+    pub fn feed_words(&mut self, words: &str) {
+        self.ring.kill(words, false);
+    }
+
     /// The query being typed, for a host that wants to draw its prompt.
     pub fn query(&self) -> Option<&Query> {
         self.query.as_ref()
