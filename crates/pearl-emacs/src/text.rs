@@ -334,8 +334,8 @@ pub(crate) fn is_argument_key(key: Key) -> bool {
     }
 }
 
-/// Whether a command puts words in the ring. Two of them in a row add to it,
-/// which is the difference between killing a line and killing a paragraph.
+/// Whether a command takes words away. Two of them in a row add to one ring
+/// entry, which is the difference between killing a line and a paragraph.
 pub(crate) fn is_kill(command: Command) -> bool {
     matches!(
         command,
@@ -346,4 +346,11 @@ pub(crate) fn is_kill(command: Command) -> bool {
             | Command::KillWordBackward
             | Command::KillLine
     )
+}
+
+/// Whether a command puts words in the kill ring. `M-w` leaves the words in
+/// the draft, but Emacs still remembers what a person copied so `C-y` can
+/// put it back and a host can share it with the system clipboard.
+pub(crate) fn fills_ring(command: Command) -> bool {
+    is_kill(command) || command == Command::CopySelection
 }

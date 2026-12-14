@@ -57,6 +57,53 @@ fn given_a_mark_planted_when_control_w_arrives_then_the_marked_words_are_killed(
 }
 
 #[rstest]
+fn given_a_mark_planted_when_meta_w_arrives_then_the_marked_words_go_to_the_ring() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..3 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('w').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(
+        buffer.text(),
+        "one two three",
+        "a copy must leave the words where they were"
+    );
+    assert_eq!(
+        emacs.killed(),
+        "two",
+        "M-w must put the marked words in the kill ring"
+    );
+}
+
+#[rstest]
+fn given_two_marked_regions_when_meta_w_copies_both_then_the_ring_keeps_them_apart() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    for _ in 0..3 {
+        press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    }
+    press(&mut emacs, &mut buffer, Key::ch('w').alt());
+    buffer.set_caret(8);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    press(&mut emacs, &mut buffer, Key::new(Code::End));
+    press(&mut emacs, &mut buffer, Key::ch('w').alt());
+
+    assert_eq!(
+        emacs.ring().entries(),
+        &["three".to_string(), "two".to_string()],
+        "two copies are two kills, not one run joined together"
+    );
+}
+
+#[rstest]
 fn given_a_letter_when_it_is_pressed_then_it_is_text_and_not_a_command() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("");

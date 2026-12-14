@@ -81,7 +81,7 @@ mod text;
 pub use keymap::{help, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
-    is_argument_key, is_kill, is_word, line_bounds, line_column, paragraph_backward,
+    fills_ring, is_argument_key, is_kill, is_word, line_bounds, line_column, paragraph_backward,
     paragraph_forward, paragraph_span, rectangle_geometry, reflow, sentence_end, sentence_start,
     turn_case,
 };
@@ -1419,8 +1419,11 @@ impl Emacs {
                 let mut taken = String::new();
                 let outcome =
                     pearl_text::execute(other, buffer, &mut taken).unwrap_or(Outcome::Ignored);
-                if is_kill && !taken.is_empty() {
-                    self.ring.kill(&taken, was_killing);
+                // A copy fills the ring like a kill but does not join the
+                // command before it: two `M-w` are two things remembered,
+                // and a `C-k` after a copy starts its own entry.
+                if fills_ring(other) && !taken.is_empty() {
+                    self.ring.kill(&taken, was_killing && is_kill);
                 }
                 self.killing = is_kill;
                 outcome
