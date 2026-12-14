@@ -1579,6 +1579,41 @@ fn given_text_after_a_marked_word_when_a_motion_arrives_then_another_meta_at_sta
 }
 
 #[rstest]
+fn given_a_marked_region_when_control_g_arrives_then_the_mark_is_gone() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    assert_eq!(buffer.selection(), Some((0, 3)));
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('g').ctrl()),
+        Outcome::Host(Command::Cancel),
+        "the quit is still the host's to answer"
+    );
+    assert_eq!(buffer.mark(), None, "C-g left the mark standing");
+    assert_eq!(buffer.selection(), None, "C-g left the region active");
+    // The run of mark-words ended with the quit: the next `M-@` plants a
+    // fresh mark here rather than extending the one that was cleared.
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    assert_eq!(buffer.mark(), Some(3), "the cleared mark-word run went on");
+}
+
+#[rstest]
+fn given_a_marked_region_when_escape_arrives_then_the_mark_is_gone() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    assert!(buffer.selection().is_some(), "C-Space did not set the mark");
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::escape()),
+        Outcome::Host(Command::Cancel)
+    );
+    assert_eq!(buffer.mark(), None, "Escape left the mark standing");
+}
+
+#[rstest]
 fn given_paragraphs_when_meta_h_arrives_then_the_caret_s_paragraph_is_marked() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("one two\n\nthree four");

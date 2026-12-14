@@ -1480,7 +1480,16 @@ impl Emacs {
 
     fn run_once(&mut self, command: Command, buffer: &mut Buffer) -> Outcome {
         match command {
-            Command::Submit | Command::Leave | Command::Cancel => Outcome::Host(command),
+            Command::Submit | Command::Leave => Outcome::Host(command),
+            // `C-g` is emacs's `keyboard-quit`, and the first thing it does is
+            // drop the mark: a `C-Space` or `M-@` set a moment ago must not
+            // still be standing for the next kill. The quit itself stays the
+            // host's to answer, as it did before.
+            Command::Cancel => {
+                buffer.clear_mark();
+                self.marking_words = false;
+                Outcome::Host(command)
+            }
             Command::Yank => {
                 let Some(words) = self.ring.newest().map(str::to_string) else {
                     return Outcome::Ignored;
