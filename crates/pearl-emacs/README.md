@@ -47,15 +47,25 @@ Three keys of emacs's own live here and not in `pearl-text`: `M-u`,
 is set, change the case of the whole region and consume it. `M-t` trades a
 word with the next one, `M-^` joins the line above onto this one, and
 `M-a`/`M-e` move to the start and the end of the sentence the caret sits in,
-a count crossing that many sentences. A stop is `.`, `!` or `?` followed by
+a count crossing that many sentences. `M-k` kills from the caret to the same
+end `M-e` would reach, even with a count. A stop is `.`, `!` or `?` followed by
 a blank or the end of the draft, so a decimal point does not end a sentence.
 `M-{`/`M-}` move to the first line of the previous and next paragraph, their
 blank runs skipped, and a count crosses that many. `M-\` takes the spaces and
 tabs around the caret away, `M-SPC` leaves one blank in their place; neither
 touches a line break.
-`C-x h` marks the whole draft; `M-@` marks the word at the caret and `M-h`
-the caret's paragraph. A second `M-@` takes one more word without moving the
-mark, and any other key starts a fresh run. `C-M-@` marks the balanced pair
+
+`M-m` moves to the first nonblank on the line. `C-M-f` and `C-M-b` move
+forward and back over words, double-quoted strings and balanced lists. They
+keep a planted mark. `C-M-SPC` leaves the caret still and extends the mark
+forward by expression. `C-M-k` kills the same stretch `C-M-f` would cross;
+`M-2 C-M-k` takes two expressions in one undo step. `M-z` reads a character
+and kills through it, so `M-2 M-z ,` takes through the second comma. A
+missing target leaves the draft alone.
+
+`C-x h` marks the whole draft; `M-@` marks one word or several with a count.
+Another `M-@` extends that selection; another command ends the run. `M-h`
+marks the caret's paragraph. `C-M-@` marks the balanced pair
 under the caret, falling back to a word where there is no pair. `C-x C-x`
 trades the two ends of a mark and `C-x C-t` trades this line with the one
 above; the letter after `C-x` needs no second Ctrl. `C-x u` walks the same
@@ -66,9 +76,18 @@ back, one row per line from the caret's column; a kill stored the rows with
 breaks between them, so what comes back is the same shape, and lines past
 the end of the draft are left alone.
 
-A chord is the editor's state, not the key table's: `C-x`, `C-x r` and `M-g`
-wait for a finishing key, and a host reads `pending()` to say so on screen.
+A chord is the editor's state, not the key table's: `C-x`, `C-x r`, `M-z`
+and `M-g` wait for a finishing key, and a host reads `pending()` to show it.
 A two-key verb cannot be rebound one half at a time.
+
+`M-w` copies the region and `C-w` cuts it. `C-c` and `C-v` also copy and
+paste. Where the terminal distinguishes Shift, `C-S-c`, `C-S-x` and `C-S-v`
+copy, cut and paste. Plain `C-x` stays a prefix even with a selection. A host
+can bind it to `Command::KillSelection` instead, giving up the prefix.
+
+The host owns the system clipboard. It can export `killed()` after a copy or
+kill and call `feed_words()` with new clipboard text before a yank. `C-y`
+replaces the marked region, and `M-y` replaces just that yank in one edit.
 
 ## Versions
 

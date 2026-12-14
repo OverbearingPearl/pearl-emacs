@@ -9,6 +9,179 @@ fn press(emacs: &mut Emacs, buffer: &mut Buffer, key: Key) -> Outcome {
     emacs.handle(key, buffer, &map())
 }
 
+#[rstest]
+#[case(4, 1)]
+#[case(1, 4)]
+fn given_a_paste_over_a_region_when_popped_then_only_the_paste_changes(
+    #[case] point: usize,
+    #[case] anchor: usize,
+) {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("[old]尾");
+    buffer.set_caret(point);
+    buffer.set_mark(anchor);
+    emacs.feed_words("é\n猫");
+    emacs.feed_words("🙂");
+    press(&mut emacs, &mut buffer, Key::ch('y').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('y').alt());
+    assert_eq!(buffer.text(), "[é\n猫]尾");
+    assert_eq!(buffer.caret(), 4);
+    assert_eq!(buffer.mark(), None);
+}
+
+#[rstest]
+fn given_a_popped_yank_when_undone_then_the_previous_yank_returns() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("");
+    emacs.feed_words("old");
+    emacs.feed_words("new");
+    press(&mut emacs, &mut buffer, Key::ch('y').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('y').alt());
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "new");
+}
+
+#[rstest]
+fn given_a_fresh_yank_after_a_pop_when_popped_then_the_walk_starts_at_the_newest() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("");
+    emacs.feed_words("a");
+    emacs.feed_words("b");
+    for _ in 0..2 {
+        press(&mut emacs, &mut buffer, Key::ch('y').ctrl());
+        press(&mut emacs, &mut buffer, Key::ch('y').alt());
+    }
+    assert_eq!(buffer.text(), "aa");
+}
+
+#[rstest]
+#[case(Key::ch('g').ctrl())]
+#[case(Key::ch('u').alt())]
+fn given_an_interrupted_yank_when_popped_then_the_text_stays_put(#[case] key: Key) {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("tail");
+    buffer.set_caret(0);
+    emacs.feed_words("old");
+    emacs.feed_words("new ");
+    press(&mut emacs, &mut buffer, Key::ch('y').ctrl());
+    press(&mut emacs, &mut buffer, key);
+    let before = buffer.text().to_owned();
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('y').alt()),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.text(), before);
+}
+
+#[rstest]
+fn given_a_word_killed_backwards_when_another_follows_then_the_ring_reads_in_draft_order() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(7);
+    let back = Key::new(Code::Backspace).alt();
+    press(&mut emacs, &mut buffer, back);
+    press(&mut emacs, &mut buffer, back);
+    assert_eq!(emacs.killed(), "one two");
+}
+
+#[rstest]
+fn given_a_missed_cut_when_a_word_is_killed_then_the_clipboard_stays_separate() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("word");
+    buffer.set_caret(0);
+    emacs.feed_words("keep");
+    press(&mut emacs, &mut buffer, Key::ch('w').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    assert_eq!(emacs.ring().entries(), &["word", "keep"]);
+}
+
+#[rstest]
+fn given_clipboard_text_after_a_kill_when_killing_again_then_the_clipboard_is_not_extended() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    emacs.feed_words("outside");
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    assert_eq!(emacs.ring().entries(), &[" two", "outside", "one"]);
+}
+
+#[rstest]
+#[case(Key::ch('c').ctrl(), "[猫]")]
+#[case(Key::ch('c').ctrl().shift(), "[猫]")]
+#[case(Key::ch('x').ctrl().shift(), "[]")]
+fn given_a_region_when_using_a_clipboard_shortcut_then_the_ring_gets_the_region(
+    #[case] key: Key,
+    #[case] draft: &str,
+) {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("[猫]");
+    buffer.set_caret(1);
+    buffer.set_mark(2);
+    press(&mut emacs, &mut buffer, key);
+    assert_eq!(emacs.killed(), "猫");
+    assert_eq!(buffer.text(), draft);
+    assert_eq!(emacs.pending(), None);
+}
+
+#[rstest]
+fn given_a_plain_terminal_when_checking_shortcuts_then_shifted_cut_is_unreachable() {
+    let cut = Key::ch('x').ctrl().shift();
+    assert!(
+        pearl_emacs::unreachable(Encoding::Plain)
+            .iter()
+            .any(|binding| binding.key == cut)
+    );
+    assert!(
+        !pearl_emacs::unreachable(Encoding::Enhanced)
+            .iter()
+            .any(|binding| binding.key == cut)
+    );
+}
+
+#[rstest]
+fn given_a_missed_zap_between_kills_when_killing_again_then_a_new_entry_starts() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    press(&mut emacs, &mut buffer, Key::ch('z').alt());
+    press(&mut emacs, &mut buffer, Key::ch('!'));
+    press(&mut emacs, &mut buffer, Key::ch('d').alt());
+    assert_eq!(emacs.ring().entries(), &[" two", "one"]);
+}
+
+#[rstest]
+fn given_a_native_cut_binding_when_control_x_arrives_then_it_cuts_instead_of_waiting() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("[猫]");
+    buffer.set_caret(2);
+    buffer.set_mark(1);
+    let cut = Key::ch('x').ctrl();
+    let native = map().bind(cut, Command::KillSelection);
+    emacs.handle(cut, &mut buffer, &native);
+    assert_eq!(buffer.text(), "[]");
+    assert_eq!(emacs.killed(), "猫");
+    assert_eq!(emacs.pending(), None);
+}
+
+#[rstest]
+#[case(Key::ch('v').ctrl())]
+#[case(Key::ch('v').ctrl().shift())]
+fn given_a_large_clipboard_when_control_v_arrives_then_the_whole_paste_replaces_the_region(
+    #[case] key: Key,
+) {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("old");
+    buffer.set_caret(3);
+    buffer.set_mark(0);
+    let words = "λab".repeat(262_144);
+    emacs.feed_words(&words);
+    press(&mut emacs, &mut buffer, key);
+    assert_eq!(buffer.text(), words);
+    assert_eq!(buffer.caret(), 786_432);
+}
+
 /// Type the keys a story writes as characters.
 fn keys(emacs: &mut Emacs, buffer: &mut Buffer, typed: &str) {
     for c in typed.chars() {
@@ -1108,6 +1281,67 @@ fn given_an_empty_mark_ring_when_c_u_space_arrives_then_nothing_happens() {
 }
 
 #[rstest]
+fn given_a_caret_inside_a_sentence_when_meta_k_arrives_then_the_tail_is_killed() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("温度 3.5 degrees. Next!");
+    buffer.set_caret(2);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('k').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.text(), "温度 Next!");
+    assert_eq!(buffer.caret(), 2);
+    assert_eq!(emacs.killed(), " 3.5 degrees.");
+}
+
+#[rstest]
+fn given_two_sentences_killed_with_a_count_when_undo_arrives_then_both_return() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("One? Two! Three.");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('2').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('k').alt());
+    assert_eq!(buffer.text(), " Three.");
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "One? Two! Three.");
+}
+
+#[rstest]
+fn given_consecutive_sentence_kills_when_yanked_then_the_whole_passage_returns() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("One.\nTwo");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('k').alt());
+    press(&mut emacs, &mut buffer, Key::ch('k').alt());
+    assert!(buffer.is_empty());
+    press(&mut emacs, &mut buffer, Key::ch('y').ctrl());
+    assert_eq!(buffer.text(), "One.\nTwo");
+}
+
+#[rstest]
+fn given_typing_since_a_kill_when_meta_k_arrives_then_a_new_ring_entry_starts() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("One. Two.");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('k').alt());
+    press(&mut emacs, &mut buffer, Key::ch('é'));
+    press(&mut emacs, &mut buffer, Key::ch('k').alt());
+    assert_eq!(emacs.killed(), " Two.");
+    assert_eq!(buffer.text(), "é");
+}
+
+#[rstest]
+fn given_an_equal_length_selection_replaced_when_repeated_then_the_new_letter_is_written() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("é");
+    buffer.set_mark(0);
+    press(&mut emacs, &mut buffer, Key::ch('ü'));
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('z'));
+    assert_eq!(buffer.text(), "üü");
+}
+
+#[rstest]
 fn given_a_draft_when_meta_e_arrives_then_the_caret_moves_to_the_end_of_the_sentence() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("Hello world. Second one! Third.");
@@ -1738,4 +1972,158 @@ fn given_a_marked_word_when_control_w_arrives_then_the_word_goes_to_the_ring() {
         "only the two marked words should go"
     );
     assert_eq!(emacs.killed(), "one two");
+}
+
+#[rstest]
+fn given_a_mark_on_an_indented_line_when_meta_m_arrives_then_the_indent_is_selected() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("α\n \ttext");
+    buffer.set_caret(2);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('m').alt());
+    assert_eq!(buffer.selection(), Some((2, 4)));
+}
+
+#[rstest]
+#[case('f', 0, 14)]
+#[case('b', 14, 2)]
+fn given_a_mark_when_crossing_two_expressions_then_the_nested_list_and_word_are_selected(
+    #[case] key: char,
+    #[case] start: usize,
+    #[case] end: usize,
+) {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("  (a [b]) café end");
+    buffer.set_caret(start);
+    press(&mut emacs, &mut buffer, Key::ch(' ').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('2').alt());
+    press(&mut emacs, &mut buffer, Key::ch(key).ctrl().alt());
+    assert_eq!(buffer.caret(), end);
+    assert_eq!(buffer.mark(), Some(start));
+}
+
+#[rstest]
+fn given_a_marked_expression_when_marking_two_more_then_only_the_mark_moves() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one (\")\") café end");
+    buffer.set_caret(0);
+    let mark = Key::ch(' ').ctrl().alt();
+    press(&mut emacs, &mut buffer, mark);
+    assert_eq!(buffer.mark(), Some(3));
+    press(&mut emacs, &mut buffer, Key::ch('2').alt());
+    press(&mut emacs, &mut buffer, mark);
+    assert_eq!(buffer.caret(), 0);
+    assert_eq!(buffer.mark(), Some(14));
+}
+
+#[rstest]
+fn given_two_marked_words_when_cutting_then_the_count_does_not_reach_the_cut() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('2').alt());
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('w').ctrl()),
+        Outcome::Handled
+    );
+    assert_eq!(emacs.killed(), "one two");
+    assert_eq!(buffer.text(), " three");
+}
+
+#[rstest]
+fn given_a_counted_expression_kill_when_undoing_then_both_expressions_return() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("  (a [b]) café end");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('2').alt());
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl().alt());
+    assert_eq!(emacs.killed(), "  (a [b]) café");
+    assert_eq!(buffer.text(), " end");
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "  (a [b]) café end");
+}
+
+#[rstest]
+fn given_an_unclosed_list_when_killing_an_expression_then_nothing_is_taken() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("  (bad");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('k').ctrl().alt()),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.text(), "  (bad");
+    assert_eq!(emacs.killed(), "");
+}
+
+#[rstest]
+fn given_a_counted_zap_when_repeating_then_the_same_target_and_count_join_the_kill() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("aλbλcλdλe");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('2'));
+    press(&mut emacs, &mut buffer, Key::ch('z').alt());
+    assert_eq!(emacs.pending(), Some('z'));
+    press(&mut emacs, &mut buffer, Key::ch('λ'));
+    assert_eq!(buffer.text(), "cλdλe");
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('z'));
+    assert_eq!(buffer.text(), "e");
+    assert_eq!(emacs.killed(), "aλbλcλdλ");
+}
+
+#[rstest]
+fn given_a_counted_zap_when_repeating_with_one_then_only_the_next_comma_goes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a,b,c,d,e");
+    buffer.set_caret(0);
+    for key in [
+        Key::ch('u').ctrl(),
+        Key::ch('2'),
+        Key::ch('z').alt(),
+        Key::ch(','),
+    ] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    press(&mut emacs, &mut buffer, Key::ch('1').alt());
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('z'));
+    assert_eq!(buffer.text(), "d,e");
+    assert_eq!(emacs.killed(), "a,b,c,");
+}
+
+#[rstest]
+fn given_a_marked_word_when_marking_two_more_then_the_first_word_stays_selected() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two three four");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    press(&mut emacs, &mut buffer, Key::ch('2').alt());
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    assert_eq!(buffer.selection(), Some((0, 13)));
+}
+
+#[rstest]
+fn given_two_lists_when_marking_both_then_the_pair_mark_spans_the_gap() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("(one) [two] three");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('2').alt());
+    press(&mut emacs, &mut buffer, Key::ch('@').ctrl().alt());
+    assert_eq!(buffer.selection(), Some((0, 11)));
+}
+
+#[rstest]
+fn given_a_missing_second_target_when_zapping_then_neither_text_nor_next_motion_takes_the_count() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('2').alt());
+    press(&mut emacs, &mut buffer, Key::ch('z').alt());
+    press(&mut emacs, &mut buffer, Key::ch('e'));
+    assert_eq!(buffer.text(), "one");
+    press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    assert_eq!(buffer.caret(), 1);
 }

@@ -31,13 +31,13 @@
 //! that fit the width the host reports, keeping its indent.
 //!
 //! `M-@` plants a mark at the caret and walks to the end of the word there;
-//! another `M-@` takes one more word without moving the mark, and any other
-//! stroke ends the run. `M-h` marks the caret's paragraph. `C-M-@` marks the
+//! another `M-@` extends the mark. Both take a count. Another command
+//! ends the run. `M-h` marks the caret's paragraph. `C-M-@` marks the
 //! balanced pair under the caret, or the word where no pair exists. `C-x u`
 //! is undo's other door and takes a count the same way `C-/` does.
 //!
-//! Sequences belong to the editor, not to the key table: `C-x`, `C-x r` and
-//! `M-g` are half commands until their last key arrives, and a host reads
+//! Sequences belong to the editor, not to the key table: `C-x`, `C-x r`,
+//! `M-z` and `M-g` wait for a finishing key. A host reads
 //! [`Emacs::pending`] to say so on screen. A two-key verb cannot be rebound
 //! one half at a time, so a table claiming to bind it would only lie. The
 //! table is still the host's to rewrite for single keys: `pearl_emacs::map()`
@@ -91,9 +91,9 @@ mod text;
 pub use keymap::{help, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
-    fills_ring, is_argument_key, is_kill, is_word, line_bounds, line_column, paragraph_backward,
-    paragraph_forward, paragraph_span, rectangle_geometry, reflow, sentence_end, sentence_start,
-    sexp_span, turn_case, word_end,
+    across_sexps, fills_ring, is_argument_key, is_kill, is_word, line_bounds, line_column,
+    paragraph_backward, paragraph_forward, paragraph_span, rectangle_geometry, reflow,
+    sentence_end, sentence_start, sexp_span, turn_case, word_end,
 };
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
@@ -127,11 +127,10 @@ pub struct Emacs {
     /// only a walk back from the yank before it.
     yanked: Option<(usize, usize)>,
     /// Whether the last command took words away. Two kills in a row add to the
-    /// same text, which is how `C-k C-k C-y` pastes two lines: the ring is
-    /// replaced by any command that is not a kill.
+    /// same text, which is how `C-k C-k C-y` pastes a line and its break.
     killing: bool,
-    /// A chord waiting for the key that finishes it: `C-x`, `C-x r` and
-    /// `M-g` are the ones here.
+    /// A chord waiting for the key that finishes it: `C-x`, `C-x r`,
+    /// `M-g` and `M-z` are the ones here.
     pending: Option<char>,
     /// Whether the last stroke was `M-@`, so another one extends the mark
     /// already planted instead of planting a new one at the new caret.
@@ -250,7 +249,16 @@ impl Emacs {
     /// rather than joining the last kill. `M-y` still walks back to that
     /// earlier kill, so the feed does not erase what was killed before.
     pub fn feed_words(&mut self, words: &str) {
-        self.ring.kill(words, false);
+        if !words.is_empty() {
+            self.interrupt();
+            self.ring.kill(words, false);
+        }
+    }
+
+    /// Neither a run of kills nor a yank-pop walk survives another command.
+    fn interrupt(&mut self) {
+        self.killing = false;
+        self.yanked = None;
     }
 
     /// The query being typed, for a host that wants to draw its prompt.
@@ -260,8 +268,7 @@ impl Emacs {
 
     /// The prefix waiting for its finishing key, for a host that wants to
     /// say on screen that a chord is half done. `x` is `C-x`, `r` is
-    /// `C-x r`, `g` is `M-g`. A host that draws pending keys reads this the
-    /// same way it reads vim's.
+    /// `C-x r`, `g` is `M-g`, and `z` is `M-z`.
     pub fn pending(&self) -> Option<char> {
         self.pending
     }
@@ -271,19 +278,29 @@ impl Emacs {
     /// replay go straight to `handle_one` and never become a command of their
     /// own.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
-        // A run of `M-@` extends one mark; any other stroke ends the run.
+        // A run of `M-@` extends one mark; arguments belong to the command.
         // Checked before the early returns so a query or a replay cannot
         // leave the next `M-@` extending a mark the hand has forgotten.
-        if !(key.alt && !key.ctrl && key.code == Code::Char('@')) {
+        if key != Key::ch('@').alt() && !self.argument_key(key) {
             self.marking_words = false;
         }
         if self.repeating || self.depth > 0 || self.query.is_some() || self.rectangle.is_some() {
             return self.handle_one(key, buffer, map);
         }
-        let before = buffer.text().to_string();
+        // Motions leave the text alone, and plain insertion and deletion
+        // change its byte length. Only keep a copy for replacements, swaps
+        // and the editor's own Meta commands and multi-key chords.
+        let command = map.on(key);
+        let len = buffer.text().len();
+        let may_replace = self.pending.is_some()
+            || key.alt
+            || buffer.selection().is_some()
+            || matches!(command, Some(Command::Transpose | Command::YankPop));
+        let before = may_replace.then(|| buffer.text().to_owned());
         let was_x = self.pending == Some('x');
         let outcome = self.handle_one(key, buffer, map);
-        self.track(key, &before, was_x, buffer, map, &outcome);
+        let changed = buffer.text().len() != len || before.is_some_and(|old| old != buffer.text());
+        self.track(key, changed, was_x, command, &outcome);
         outcome
     }
 
@@ -293,10 +310,9 @@ impl Emacs {
     fn track(
         &mut self,
         key: Key,
-        before: &str,
+        changed: bool,
         was_x: bool,
-        buffer: &Buffer,
-        map: &KeyMap,
+        command: Option<Command>,
         outcome: &Outcome,
     ) {
         if matches!(outcome, Outcome::Host(_)) {
@@ -309,21 +325,19 @@ impl Emacs {
             self.change.clear();
             return;
         }
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.argument_key(key) {
             self.change.push(key);
             return;
         }
-        // A number is the argument of the command still to come.
-        if matches!(map.on(key), Some(Command::Undo | Command::Redo)) {
+        if matches!(command, Some(Command::Undo | Command::Redo)) {
             self.change.clear();
             return;
         }
         self.change.push(key);
-        if buffer.text() != before {
-            self.last_command = std::mem::take(&mut self.change);
-        } else {
-            self.change.clear();
+        if changed {
+            std::mem::swap(&mut self.last_command, &mut self.change);
         }
+        self.change.clear();
     }
 
     fn handle_one(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
@@ -339,6 +353,7 @@ impl Emacs {
         if let Some(chord) = self.pending.take() {
             return match chord {
                 'r' => self.rectangle_command(key, buffer),
+                'z' => self.zap(key, buffer),
                 'g' => {
                     if key.code == Code::Char('g') && !key.ctrl {
                         self.begin_goto(buffer)
@@ -349,23 +364,35 @@ impl Emacs {
                 _ => self.control_x(key, buffer, map),
             };
         }
-        if key.code == Code::Char('x') && key.ctrl && !key.alt {
+        if key == Key::ch('x').ctrl() && map.on(key) != Some(Command::KillSelection) {
             self.pending = Some('x');
             return Outcome::Handled;
         }
         if key.code == Code::Char('g') && key.alt && !key.ctrl {
+            self.interrupt();
             self.pending = Some('g');
             return Outcome::Handled;
+        }
+        if key == Key::ch('z').alt() {
+            self.pending = Some('z');
+            return Outcome::Handled;
+        }
+        if key.ctrl && key.alt && !key.shift {
+            if let Code::Char(c @ ('f' | 'b' | 'k' | ' ')) = key.code {
+                return self.expression(c, buffer);
+            }
         }
         // `C-M-@` marks the balanced expression under the caret. The
         // buffer's vocabulary has no sexp, so this verb is the editor's.
         if key.ctrl && key.alt && key.code == Code::Char('@') {
+            self.interrupt();
             return self.mark_sexp(buffer);
         }
         // C-s and C-r are the search entrance, read before the key table:
         // the table's C-r is undo, and that is not what it means in a query.
         if let Code::Char(c @ ('s' | 'r')) = key.code {
             if key.ctrl && !key.alt {
+                self.interrupt();
                 return self.begin_query(c == 'r', buffer);
             }
         }
@@ -377,6 +404,7 @@ impl Emacs {
         if key.ctrl && !key.alt && key.code == Code::Char(' ') {
             if self.argument.take().is_some() {
                 self.digits = false;
+                self.interrupt();
                 return self.pop_mark(buffer);
             }
             return self.plant_mark(buffer);
@@ -392,7 +420,8 @@ impl Emacs {
         }
         match key.code {
             Code::Char(c) if !key.ctrl && !key.alt => {
-                buffer.insert(&c.to_string());
+                self.interrupt();
+                buffer.insert(c.encode_utf8(&mut [0; 4]));
                 Outcome::Handled
             }
             _ => Outcome::Ignored,
@@ -435,9 +464,22 @@ impl Emacs {
         if !key.alt || key.ctrl {
             return None;
         }
-        match key.code {
+        let outcome = match key.code {
+            Code::Char('m') if !key.shift => {
+                self.count();
+                let chars: Vec<char> = buffer.text().chars().collect();
+                let mut at = buffer.caret();
+                while at > 0 && chars[at - 1] != '\n' {
+                    at -= 1;
+                }
+                while matches!(chars.get(at), Some(' ' | '\t')) {
+                    at += 1;
+                }
+                Some(self.move_to(buffer, at))
+            }
             Code::Char('@') if !key.shift => Some(self.mark_word(buffer)),
             Code::Char('h') if !key.shift => Some(self.mark_paragraph(buffer)),
+            Code::Char('k') if !key.shift => return Some(self.kill_sentence(buffer)),
             Code::Char(c @ ('u' | 'l' | 'c')) if !key.shift => Some(self.case(c, buffer)),
             Code::Char(c @ ('a' | 'e')) if !key.shift => Some(self.move_sentence(c, buffer)),
             Code::Char(c @ ('{' | '}')) if !key.shift => Some(self.move_paragraph(c, buffer)),
@@ -448,6 +490,82 @@ impl Emacs {
             Code::Char('^') => Some(self.join_up(buffer)),
             Code::Char('%') => Some(self.begin_replace(buffer)),
             _ => None,
+        };
+        if outcome.is_some() {
+            self.interrupt();
+        }
+        outcome
+    }
+
+    fn argument_key(&self, key: Key) -> bool {
+        is_argument_key(key)
+            || (self.argument.is_some() && matches!(key.code, Code::Char('0'..='9')))
+    }
+
+    fn count(&mut self) -> usize {
+        self.digits = false;
+        self.argument.take().unwrap_or(1)
+    }
+
+    fn move_to(&mut self, buffer: &mut Buffer, at: usize) -> Outcome {
+        self.killing = false;
+        self.yanked = None;
+        let mark = buffer.mark();
+        buffer.set_caret(at);
+        if let Some(anchor) = mark {
+            buffer.set_mark(anchor);
+        }
+        Outcome::Handled
+    }
+
+    /// Motion and kill start at point. Marking advances the other end of
+    /// the region instead, leaving point ready for the next command.
+    fn expression(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
+        let count = self.count();
+        self.yanked = None;
+        if which != 'k' {
+            self.killing = false;
+        }
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let from = if which == ' ' {
+            buffer.mark().unwrap_or(buffer.caret())
+        } else {
+            buffer.caret()
+        };
+        let Some(to) = across_sexps(&chars, from, which == 'b', count) else {
+            self.killing = false;
+            return Outcome::Ignored;
+        };
+        match which {
+            'k' => self.kill_to(buffer, to),
+            ' ' => {
+                buffer.set_mark(to);
+                Outcome::Handled
+            }
+            _ => self.move_to(buffer, to),
+        }
+    }
+
+    /// Find the last requested occurrence before making a single cut.
+    fn zap(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        let count = self.count();
+        self.yanked = None;
+        let Code::Char(target) = key.code else {
+            return self.missed_kill();
+        };
+        if key.ctrl || key.alt || count == 0 {
+            return self.missed_kill();
+        }
+        let found = buffer
+            .text()
+            .chars()
+            .enumerate()
+            .skip(buffer.caret())
+            .filter(|(_, c)| *c == target)
+            .nth(count - 1);
+        match found {
+            Some((at, _)) => self.kill_to(buffer, at + 1),
+            None => self.missed_kill(),
         }
     }
 
@@ -457,7 +575,13 @@ impl Emacs {
     fn mark_word(&mut self, buffer: &mut Buffer) -> Outcome {
         let chars: Vec<char> = buffer.text().chars().collect();
         let caret = buffer.caret();
-        let end = word_end(&chars, caret);
+        let mut end = caret;
+        for _ in 0..self.count() {
+            if end == chars.len() {
+                break;
+            }
+            end = word_end(&chars, end);
+        }
         if end == caret {
             return Outcome::Ignored;
         }
@@ -497,7 +621,14 @@ impl Emacs {
         let Some((from, to)) = sexp_span(&chars, buffer.caret()) else {
             return self.mark_word(buffer);
         };
-        buffer.set_caret(to);
+        let count = self.count();
+        if count == 0 {
+            return Outcome::Ignored;
+        }
+        let Some(end) = across_sexps(&chars, to, false, count - 1) else {
+            return Outcome::Ignored;
+        };
+        buffer.set_caret(end);
         buffer.set_mark(from);
         Outcome::Handled
     }
@@ -540,6 +671,39 @@ impl Emacs {
             outcome = Outcome::Handled;
         }
         outcome
+    }
+
+    /// `M-k` takes the same stretch a counted `M-e` would cross, in one
+    /// cut so a single undo restores all the sentences.
+    fn kill_sentence(&mut self, buffer: &mut Buffer) -> Outcome {
+        let times = self.argument.take().unwrap_or(1);
+        self.digits = false;
+        self.yanked = None;
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let from = buffer.caret();
+        let mut to = from;
+        for _ in 0..times {
+            if to == chars.len() {
+                break;
+            }
+            to = sentence_end(&chars, to);
+        }
+        self.kill_to(buffer, to)
+    }
+
+    fn missed_kill(&mut self) -> Outcome {
+        self.killing = false;
+        Outcome::Ignored
+    }
+
+    fn kill_to(&mut self, buffer: &mut Buffer, to: usize) -> Outcome {
+        let from = buffer.caret();
+        if from == to {
+            return self.missed_kill();
+        }
+        self.ring.record(buffer.cut(from, to), self.killing, false);
+        self.killing = true;
+        Outcome::Handled
     }
 
     /// `M-a` and `M-e`: the start and the end of the sentence the caret sits
@@ -747,6 +911,10 @@ impl Emacs {
     /// macro is keys, not commands, so it replays through the same door the
     /// hand came in by and a command meant for the host stops it.
     fn control_x(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        // Repeat continues the previous command, including a run of kills.
+        if key.code != Code::Char('z') {
+            self.interrupt();
+        }
         match key.code {
             Code::Char('(') => {
                 self.recording = Some(Vec::new());
@@ -1414,21 +1582,16 @@ impl Emacs {
         if self.last_command.is_empty() {
             return Outcome::Ignored;
         }
-        let override_argument = self.argument.take();
-        let mut keys = self.last_command.clone();
-        if override_argument.is_some() {
-            while let Some(first) = keys.first() {
-                if is_argument_key(*first) {
-                    keys.remove(0);
-                } else {
-                    break;
-                }
+        // A fresh count replaces the whole prefix, including bare digits
+        // after C-u. A digit typed on its own is still a writing command.
+        let mut keys = self.last_command.as_slice();
+        if self.argument.is_some() && is_argument_key(keys[0]) {
+            while keys.len() > 1 && self.argument_key(keys[0]) {
+                keys = &keys[1..];
             }
         }
+        let keys = keys.to_vec();
         self.repeating = true;
-        if let Some(argument) = override_argument {
-            self.argument = Some(argument);
-        }
         let outcome = self.replay(&keys, buffer, map);
         self.repeating = false;
         outcome
@@ -1480,54 +1643,62 @@ impl Emacs {
 
     fn run_once(&mut self, command: Command, buffer: &mut Buffer) -> Outcome {
         match command {
-            Command::Submit | Command::Leave => Outcome::Host(command),
+            Command::Submit | Command::Leave => {
+                self.interrupt();
+                Outcome::Host(command)
+            }
             // `C-g` is emacs's `keyboard-quit`, and the first thing it does is
             // drop the mark: a `C-Space` or `M-@` set a moment ago must not
             // still be standing for the next kill. The quit itself stays the
             // host's to answer, as it did before.
             Command::Cancel => {
+                self.interrupt();
                 buffer.clear_mark();
                 self.marking_words = false;
                 Outcome::Host(command)
             }
-            Command::Yank => {
-                let Some(words) = self.ring.newest().map(str::to_string) else {
-                    return Outcome::Ignored;
-                };
+            Command::Yank | Command::YankPop => {
                 self.killing = false;
-                let from = buffer.caret();
-                buffer.insert(&words);
-                self.yanked = Some((from, from + words.chars().count()));
-                Outcome::Handled
-            }
-            Command::YankPop => {
-                let Some((from, to)) = self.yanked.take() else {
+                let words = if command == Command::YankPop {
+                    let Some((from, to)) = self.yanked.take() else {
+                        return Outcome::Ignored;
+                    };
+                    if buffer.caret() != to || buffer.mark().is_some() {
+                        return Outcome::Ignored;
+                    }
+                    let Some(words) = self.ring.back() else {
+                        return Outcome::Ignored;
+                    };
+                    // Replace in one edit so undo restores the previous yank.
+                    buffer.set_mark(from);
+                    words
+                } else if let Some(words) = self.ring.yank() {
+                    words
+                } else {
                     return Outcome::Ignored;
                 };
-                let Some(words) = self.ring.back().map(str::to_string) else {
-                    return Outcome::Ignored;
-                };
-                self.killing = false;
-                buffer.cut(from, to);
-                buffer.set_caret(from);
-                buffer.insert(&words);
-                self.yanked = Some((from, from + words.chars().count()));
+                let from = buffer
+                    .selection()
+                    .map_or(buffer.caret(), |(start, _)| start);
+                buffer.insert(words);
+                self.yanked = Some((from, buffer.caret()));
                 Outcome::Handled
             }
             other => {
                 self.yanked = None;
-                let was_killing = self.killing;
-                let is_kill = is_kill(other);
+                let point = buffer.caret();
                 let mut taken = String::new();
                 let outcome =
                     pearl_text::execute(other, buffer, &mut taken).unwrap_or(Outcome::Ignored);
                 // A copy fills the ring like a kill but does not join the
                 // command before it: two `M-w` are two things remembered,
                 // and a `C-k` after a copy starts its own entry.
+                let killed = is_kill(other) && !taken.is_empty();
                 if fills_ring(other) && !taken.is_empty() {
-                    self.ring.kill(&taken, was_killing && is_kill);
+                    self.ring
+                        .record(taken, self.killing && killed, buffer.caret() < point);
                 }
-                self.killing = is_kill;
+                self.killing = killed;
                 outcome
             }
         }

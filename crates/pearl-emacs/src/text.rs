@@ -377,6 +377,70 @@ pub(crate) fn sexp_span(chars: &[char], from: usize) -> Option<(usize, usize)> {
     None
 }
 
+/// Walk words, quoted strings and balanced lists in either direction. A
+/// broken list has no destination: a kill must not take half an expression.
+pub(crate) fn across_sexps(
+    chars: &[char],
+    from: usize,
+    backward: bool,
+    count: usize,
+) -> Option<usize> {
+    let mut at = from;
+    let mut stack = Vec::new();
+    let mut quoted = false;
+    for _ in 0..count {
+        let mut word = false;
+        loop {
+            let index = if backward {
+                at.checked_sub(1)
+            } else {
+                Some(at)
+            };
+            let Some(i) = index.filter(|&i| i < chars.len()) else {
+                return (stack.is_empty() && !quoted).then_some(at);
+            };
+            let c = chars[i];
+            if word && !is_word(c) {
+                break;
+            }
+            at = if backward { i } else { i + 1 };
+            if c == '"'
+                && chars[..i]
+                    .iter()
+                    .rev()
+                    .take_while(|&&ch| ch == '\\')
+                    .count()
+                    % 2
+                    == 0
+            {
+                quoted = !quoted;
+                if !quoted && stack.is_empty() {
+                    break;
+                }
+            } else if !quoted {
+                match (backward, c) {
+                    (false, '(') => stack.push(')'),
+                    (false, '[') => stack.push(']'),
+                    (false, '{') => stack.push('}'),
+                    (true, ')') => stack.push('('),
+                    (true, ']') => stack.push('['),
+                    (true, '}') => stack.push('{'),
+                    (_, '(' | ')' | '[' | ']' | '{' | '}') => {
+                        if stack.pop()? != c {
+                            return None;
+                        }
+                        if stack.is_empty() {
+                            break;
+                        }
+                    }
+                    _ => word = stack.is_empty() && is_word(c),
+                }
+            }
+        }
+    }
+    Some(at)
+}
+
 fn matching_close(chars: &[char], open: usize) -> Option<(usize, usize)> {
     let expected = match chars[open] {
         '(' => ')',

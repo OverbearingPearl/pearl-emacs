@@ -35,12 +35,21 @@ words a host can print.
 Three keys of emacs's own live here and not in `pearl-text`: `M-u`, `M-l` and
 `M-c` turn a word's case over. `M-t` trades a word with the next one, `M-^` joins
 the line above, and `M-a`/`M-e` move to the start and end of the sentence, a
-count crossing that many. `M-{`/`M-}` move by paragraph, `M-\` takes the spaces
+count crossing that many. `M-k` kills through the same end as `M-e`.
+`M-{`/`M-}` move by paragraph, `M-\` takes the spaces
 around the caret, and `M-SPC` leaves one blank.
 
-`C-x h` marks the whole draft; `M-@` marks the word at the caret and `M-h` the
-caret's paragraph. Another `M-@` extends the same mark one word further; any
-other key ends the run, so a later `M-@` starts fresh. `C-M-@` marks the
+`M-m` moves to the first nonblank on the line. `C-M-f` and `C-M-b` move
+forward and back over words, double-quoted strings and balanced lists. They
+keep a planted mark. `C-M-SPC` leaves the caret still and extends the mark
+forward by expression. `C-M-k` kills the same stretch `C-M-f` would cross;
+`M-2 C-M-k` takes two expressions in one undo step. `M-z` reads a character
+and kills through it, so `M-2 M-z ,` takes through the second comma. A
+missing target leaves the draft alone.
+
+`C-x h` marks the whole draft; `M-@` marks one word or several with a count.
+Another `M-@` extends that selection; another command ends the run. `M-h`
+marks the caret's paragraph. `C-M-@` marks the
 balanced pair under the caret (or the word when there is no pair), and a plain
 terminal cannot carry it because `C-@` folds into NUL. `C-x C-x` trades mark
 ends; `C-x C-t` trades this line with the one above. `C-x u` is another door to
@@ -51,6 +60,15 @@ last killed rectangle back.
 The letter after `C-x` needs no second Ctrl, though holding one still works:
 `C-x x` and `C-x C-x` are the same command, as are `C-x t` and `C-x C-t`.
 
-Sequences are the editor's own state, not the key table's: `C-x`, `C-x r` and
-`M-g` wait for a finishing key, and a host reads `pending()` to show that a
-chord is half done. A two-key verb cannot be rebound one half at a time.
+Sequences are the editor's own state, not the key table's: `C-x`, `C-x r`,
+`M-z` and `M-g` wait for a finishing key, and a host reads `pending()` to show
+that a chord is half done. A two-key verb cannot be rebound one half at a time.
+
+`M-w` copies the region and `C-w` cuts it. `C-c` and `C-v` also copy and
+paste. Where the terminal distinguishes Shift, `C-S-c`, `C-S-x` and `C-S-v`
+copy, cut and paste. Plain `C-x` stays a prefix even with a selection. A host
+can bind it to `Command::KillSelection` instead, giving up the prefix.
+
+The host owns the system clipboard. It can export `killed()` after a copy or
+kill and call `feed_words()` with new clipboard text before a yank. `C-y`
+replaces the marked region, and `M-y` replaces just that yank in one edit.

@@ -26,6 +26,11 @@ pub fn map() -> KeyMap {
         (Key::ch('k').ctrl(), Command::KillToLineEnd),
         (Key::ch('w').ctrl(), Command::KillSelection),
         (Key::ch('w').alt(), Command::CopySelection),
+        (Key::ch('c').ctrl(), Command::CopySelection),
+        (Key::ch('v').ctrl(), Command::Yank),
+        (Key::ch('c').ctrl().shift(), Command::CopySelection),
+        (Key::ch('x').ctrl().shift(), Command::KillSelection),
+        (Key::ch('v').ctrl().shift(), Command::Yank),
         (Key::ch('y').ctrl(), Command::Yank),
         (Key::ch('y').alt(), Command::YankPop),
         (Key::ch('d').alt(), Command::KillWordForward),
@@ -64,6 +69,12 @@ pub fn unreachable(encoding: Encoding) -> Vec<Unreachable> {
                 found.push(Unreachable { key, why });
             }
         }
+        for character in ['c', 'x', 'v'] {
+            found.push(Unreachable {
+                key: Key::ch(character).ctrl().shift(),
+                why: "a plain terminal drops Shift from a control letter",
+            });
+        }
         // `C-M-@` needs both modifiers on @; a plain terminal folds C-@ to
         // NUL, the byte it already spends on C-Space, before Alt can count.
         let key = Key::ch('@').ctrl().alt();
@@ -86,6 +97,17 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "C-f|C-b|C-n|C-p",
             "one character forward and back, one line down and up",
         ),
+        ("M-m", "the first nonblank on this line"),
+        ("C-M-f|C-M-b", "cross expressions forward or back"),
+        ("C-M-SPC", "extend the mark forward by expression"),
+        (
+            "C-M-k",
+            "kill one expression or as many as the count asks for",
+        ),
+        (
+            "M-z",
+            "kill through the next typed character, counting occurrences",
+        ),
         ("M-f|M-b", "one word forward and back"),
         (
             "M-a|M-e",
@@ -107,6 +129,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "M-u|M-l|M-c",
             "upper, lower, or capitalize the region when marked, else the word",
         ),
+        (
+            "M-k",
+            "kill through the end of the sentence, or several with a count",
+        ),
         ("M-t", "trade the word here with the next one"),
         ("M-^", "join the line above onto this one"),
         (
@@ -115,6 +141,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         ("M-y", "put back the kill before the one just put back"),
         ("C-w|M-w", "cut and copy the marked words"),
+        ("C-c|C-S-x|C-v", "copy, cut or paste through the kill ring"),
         ("M-d|M-\u{232b}", "kill the next word and the word behind"),
         (
             "M-@|M-h",

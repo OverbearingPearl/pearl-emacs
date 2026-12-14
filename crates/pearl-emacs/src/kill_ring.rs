@@ -25,6 +25,12 @@ impl KillRing {
         self.entries.first().map(String::as_str)
     }
 
+    /// A fresh yank starts a new walk, even after a previous yank-pop.
+    pub(crate) fn yank(&mut self) -> Option<&str> {
+        self.at = 0;
+        self.newest()
+    }
+
     /// Every kill, newest first, for a host that wants to show the ring.
     pub fn entries(&self) -> &[String] {
         &self.entries
@@ -39,21 +45,32 @@ impl KillRing {
     /// two `C-k` are one kill of two lines -- and a kill after any other
     /// command starts a new one.
     pub fn kill(&mut self, words: &str, joins: bool) {
-        if words.is_empty() {
+        self.record(words, joins, false);
+    }
+
+    /// A cut already owns its text. Keep it, and join at the end of the
+    /// region where the caret was working, not always at the right.
+    pub(crate) fn record(
+        &mut self,
+        words: impl AsRef<str> + Into<String>,
+        joins: bool,
+        backward: bool,
+    ) {
+        if words.as_ref().is_empty() {
             return;
         }
+        self.at = 0;
         if joins {
             if let Some(newest) = self.entries.first_mut() {
-                newest.push_str(words);
-                self.at = 0;
+                let at = if backward { 0 } else { newest.len() };
+                newest.insert_str(at, words.as_ref());
                 return;
             }
         }
-        self.entries.insert(0, words.to_string());
+        self.entries.insert(0, words.into());
         while self.entries.len() > Self::LIMIT {
             self.entries.pop();
         }
-        self.at = 0;
     }
 
     /// Step back one kill and hand it back. `None` when there is only the
