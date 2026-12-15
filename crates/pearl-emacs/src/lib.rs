@@ -1657,6 +1657,9 @@ impl Emacs {
                 self.marking_words = false;
                 Outcome::Host(command)
             }
+            // `C-l` leaves the words and the caret exactly where they are.
+            // It is the host's screen that moves; this editor only names it.
+            Command::Recenter => Outcome::Host(command),
             Command::Yank | Command::YankPop => {
                 self.killing = false;
                 let words = if command == Command::YankPop {

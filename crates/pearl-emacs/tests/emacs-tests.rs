@@ -589,6 +589,20 @@ fn given_c_u_alone_when_a_motion_arrives_then_it_moves_four() {
 }
 
 #[rstest]
+fn given_a_draft_when_c_l_arrives_then_the_host_is_asked_to_recenter() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo\nthree");
+    buffer.set_caret(4);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('l').ctrl()),
+        Outcome::Host(Command::Recenter),
+        "C-l is the host's view, not an edit"
+    );
+    assert_eq!(buffer.text(), "one\ntwo\nthree");
+    assert_eq!(buffer.caret(), 4, "recentering must not move the caret");
+}
+
+#[rstest]
 fn given_an_argument_of_zero_when_c_k_arrives_then_the_words_to_the_lines_start_go() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("one two three");

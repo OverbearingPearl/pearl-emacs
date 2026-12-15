@@ -43,6 +43,7 @@ pub fn map() -> KeyMap {
         (Key::ch('/').ctrl(), Command::Undo),
         (Key::ch('_').ctrl(), Command::Undo),
         (Key::ch('_').alt(), Command::Redo),
+        (Key::ch('l').ctrl(), Command::Recenter),
         (Key::escape(), Command::Cancel),
         (Key::ch('g').ctrl(), Command::Cancel),
     ] {
@@ -152,6 +153,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "mark the balanced pair under the caret, or the word when there is none",
         ),
         ("C-u|C-3", "a number: do the next command that many times"),
+        (
+            "C-l",
+            "put the caret's row mid-screen, then at the top and the bottom; the host owns the view",
+        ),
         ("C-0 C-k", "kill back to the start of the line"),
         ("C-d", "delete the character under the caret"),
         ("C-t", "swap the two characters at the caret"),

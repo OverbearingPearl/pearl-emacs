@@ -14,7 +14,10 @@ the buffer, and `C-u` takes a number that repeats the next command — `C-u 3 C-
 deletes three characters, `C-u C-f` moves four forward.
 
 The buffer it edits is `pearl-text`'s; the terminal that shows it belongs to
-whoever drives this crate.
+whoever drives this crate. `C-l` is the one key that reaches past the buffer:
+it returns `Outcome::Host(Command::Recenter)` without moving the caret, leaving
+the host to put that row in the middle of the view, then at the top, then at
+the bottom on repeated presses. An editor with no screen cannot do this alone.
 
 `C-s` and `C-r` open an incremental search. Letters grow the query and move the
 caret to each match, `C-w` adds the word after the current match, a second
