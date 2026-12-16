@@ -152,7 +152,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "C-M-@",
             "mark the balanced pair under the caret, or the word when there is none",
         ),
-        ("C-u|C-3", "a number: do the next command that many times"),
+        (
+            "C-u|C-3",
+            "a number: do the next command that many times, or at M-< and M-> go N/10 of the way in",
+        ),
         (
             "C-l",
             "put the caret's row mid-screen, then at the top and the bottom; the host owns the view",
@@ -161,7 +164,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-d", "delete the character under the caret"),
         ("C-t", "swap the two characters at the caret"),
         ("C-o", "open a line above, the caret staying where it is"),
-        ("M-<|M->", "the start and the end of the draft"),
+        (
+            "M-<|M->",
+            "the start and the end of the draft; C-u puts the caret N/10 of the way from that end",
+        ),
         (
             "M-g M-g|M-g g",
             "ask for a line number and go to that line's first character",

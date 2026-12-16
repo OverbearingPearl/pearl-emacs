@@ -2141,3 +2141,95 @@ fn given_a_missing_second_target_when_zapping_then_neither_text_nor_next_motion_
     press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
     assert_eq!(buffer.caret(), 1);
 }
+
+#[rstest]
+fn given_a_draft_when_cu_end_then_the_caret_lands_six_tenths_in() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('>').alt());
+    assert_eq!(buffer.caret(), 60);
+}
+
+#[rstest]
+fn given_a_draft_when_cu_one_end_then_the_caret_lands_nine_tenths_in() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    for key in [Key::ch('u').ctrl(), Key::ch('1'), Key::ch('>').alt()] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.caret(), 90);
+}
+
+#[rstest]
+fn given_a_draft_when_cu_start_then_the_caret_lands_four_tenths_in() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('<').alt());
+    assert_eq!(buffer.caret(), 40);
+}
+
+#[rstest]
+fn given_a_draft_when_cu_one_start_then_the_caret_lands_one_tenth_in() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    for key in [Key::ch('u').ctrl(), Key::ch('1'), Key::ch('<').alt()] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.caret(), 10);
+}
+
+#[rstest]
+fn given_a_draft_when_end_without_a_count_then_the_caret_still_lands_at_the_end() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    press(&mut emacs, &mut buffer, Key::ch('>').alt());
+    assert_eq!(buffer.caret(), 100);
+}
+
+#[rstest]
+fn given_a_draft_when_end_with_zero_then_the_caret_lands_at_the_end() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    press(&mut emacs, &mut buffer, Key::ch('0').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('>').alt());
+    assert_eq!(buffer.caret(), 100);
+}
+
+#[rstest]
+fn given_a_draft_when_end_past_ten_tenths_then_the_caret_lands_at_the_start() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    for key in [
+        Key::ch('u').ctrl(),
+        Key::ch('2'),
+        Key::ch('0'),
+        Key::ch('>').alt(),
+    ] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.caret(), 0);
+}
+
+#[rstest]
+fn given_a_multibyte_draft_when_cu_one_start_then_the_count_is_in_characters() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("猫".repeat(10));
+    for key in [Key::ch('u').ctrl(), Key::ch('1'), Key::ch('<').alt()] {
+        press(&mut emacs, &mut buffer, key);
+    }
+    assert_eq!(buffer.caret(), 1);
+    assert_eq!(buffer.text(), "猫".repeat(10));
+}
+
+#[rstest]
+fn given_a_planted_mark_when_cu_end_then_the_mark_stays_where_it_was() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("0123456789".repeat(10));
+    buffer.set_mark(20);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('>').alt());
+    assert_eq!(buffer.caret(), 60);
+    assert_eq!(buffer.mark(), Some(20));
+}

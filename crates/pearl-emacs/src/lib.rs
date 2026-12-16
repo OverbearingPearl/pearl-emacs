@@ -1624,8 +1624,29 @@ impl Emacs {
     /// kill for the other direction: `C-0 C-k` takes the words back to the
     /// start of the line, which is where the old `C-u` binding went.
     fn run(&mut self, command: Command, buffer: &mut Buffer) -> Outcome {
-        let times = self.argument.take().unwrap_or(1);
+        let argument = self.argument.take();
+        let times = argument.unwrap_or(1);
         self.digits = false;
+        // `M-<` and `M->` are the two motions where emacs reads a number as a
+        // fraction of the draft rather than a repeat count: N puts the caret
+        // N/10 of the way from that end. A bare `C-u` is four, so `C-u M->`
+        // lands at six tenths and `C-u 1 M->` at nine. Repeating `last()` four
+        // times would just land at the end, which is the point of the split.
+        if let Some(n) = argument {
+            match command {
+                Command::Start => {
+                    let length = buffer.len_chars();
+                    let at = (length.saturating_mul(n) / 10).min(length);
+                    return self.move_to(buffer, at);
+                }
+                Command::End => {
+                    let length = buffer.len_chars();
+                    let back = (length.saturating_mul(n) / 10).min(length);
+                    return self.move_to(buffer, length - back);
+                }
+                _ => {}
+            }
+        }
         let command = if times == 0 && command == Command::KillToLineEnd {
             Command::KillToLineStart
         } else {

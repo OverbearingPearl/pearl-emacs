@@ -11,7 +11,9 @@ the next kill takes and keeps older marks in a ring; `C-u C-Space` walks back
 through them. `C-/` walks the undo stack with `M-_`, `C-x (` records a keyboard
 macro that `C-x e` plays back, `C-x z` repeats the last command that wrote to
 the buffer, and `C-u` takes a number that repeats the next command — `C-u 3 C-d`
-deletes three characters, `C-u C-f` moves four forward.
+deletes three characters, `C-u C-f` moves four forward. `M-<` and `M->` are the
+exception: the number is a fraction of the draft instead, so `C-u M->` stops
+six tenths in and `C-u 1 M->` at nine tenths.
 
 The buffer it edits is `pearl-text`'s; the terminal that shows it belongs to
 whoever drives this crate. `C-l` is the one key that reaches past the buffer:
