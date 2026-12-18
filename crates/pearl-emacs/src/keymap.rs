@@ -182,6 +182,14 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "M-%",
             "replace matches one at a time: y writes, n skips, ! all, q stops",
         ),
+        (
+            "C-M-s|C-M-r",
+            "regexp search forward or back in the lite pattern dialect",
+        ),
+        (
+            "C-M-%",
+            "regexp query-replace: the same two halves, with a pattern",
+        ),
         ("C-/|C-x u", "undo"),
         ("M-_", "put back what undo took"),
         ("C-x (|C-x )", "begin and end a keyboard macro"),

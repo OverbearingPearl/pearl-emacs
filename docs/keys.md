@@ -36,6 +36,9 @@ prompt. A leading `\v` opts into `pearl-text`'s lite pattern dialect.
 `Esc` call the substitution off and bring the hand back. The replacement lives
 in `Query` beside the search, so a host reads `text()` and `replacement()`.
 
+`C-M-s` and `C-M-r` open the same search with the lite pattern
+dialect already on, and `C-M-%` does the same for query-replace.
+
 A plain terminal spends `C-s` and `C-r` on XOFF and XON before the editor sees
 them, so an enhanced keyboard is needed for search; `unreachable()` says so in
 words a host can print.

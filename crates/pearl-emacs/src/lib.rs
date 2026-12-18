@@ -448,6 +448,14 @@ impl Emacs {
             if let Code::Char(c @ ('f' | 'b' | 'k' | ' ')) = key.code {
                 return self.expression(c, buffer);
             }
+            if let Code::Char(c @ ('s' | 'r')) = key.code {
+                self.interrupt();
+                return self.begin_regex_query(c == 'r', buffer);
+            }
+            if key.code == Code::Char('%') {
+                self.interrupt();
+                return self.begin_regex_replace(buffer);
+            }
             if key.code == Code::Char('w') {
                 self.killing = true;
                 self.yanked = None;
@@ -1263,6 +1271,40 @@ impl Emacs {
         ));
         self.query_origin = buffer.caret();
         self.history_at = self.history.len();
+        Outcome::Handled
+    }
+
+    /// `C-M-s` and `C-M-r`: regexp incremental search. The shared lite dialect
+    /// is entered with the same `\v` prefix a typed search uses, so the prompt
+    /// and the match engine agree on one spelling.
+    fn begin_regex_query(&mut self, backward: bool, buffer: &mut Buffer) -> Outcome {
+        let mut query = Query::new(
+            if backward {
+                "Regexp I-search backward: "
+            } else {
+                "Regexp I-search: "
+            },
+            backward,
+        );
+        query.push('\\');
+        query.push('v');
+        self.query = Some(query);
+        self.query_origin = buffer.caret();
+        self.history_at = self.history.len();
+        Outcome::Handled
+    }
+
+    /// `C-M-%`: regexp query-replace, the same two halves as `M-%` with the
+    /// lite dialect already switched on.
+    fn begin_regex_replace(&mut self, buffer: &mut Buffer) -> Outcome {
+        let mut query = Query::new_replace("Query replace regexp: ", false);
+        query.push('\\');
+        query.push('v');
+        self.query = Some(query);
+        self.query_origin = buffer.caret();
+        self.in_replacement = false;
+        self.replacing = false;
+        self.replace_spans.clear();
         Outcome::Handled
     }
 

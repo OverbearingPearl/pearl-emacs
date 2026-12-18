@@ -2333,3 +2333,32 @@ fn given_control_meta_w_before_a_kill_when_two_cuts_happen_then_the_ring_joins_t
     press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
     assert_eq!(emacs.killed(), "onetwo");
 }
+
+#[rstest]
+fn given_control_meta_s_when_a_pattern_is_typed_then_the_lite_dialect_searches() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a12b345");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl().alt());
+    keys(&mut emacs, &mut buffer, r"\d+");
+    let query = emacs.query().expect("a regexp search is live");
+    assert_eq!(query.prompt(), "Regexp I-search: ");
+    assert_eq!(query.text(), r"\v\d+");
+    assert_eq!(buffer.caret(), 1);
+    assert_eq!(buffer.selection(), Some((1, 3)));
+    assert_eq!(emacs.query_error(), None);
+}
+
+#[rstest]
+fn given_control_meta_percent_when_a_pattern_is_typed_then_every_match_is_replaced() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a1 b22 c333");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('%').ctrl().alt());
+    keys(&mut emacs, &mut buffer, r"\d+");
+    press(&mut emacs, &mut buffer, Key::ch('/'));
+    keys(&mut emacs, &mut buffer, "#");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('!'));
+    assert_eq!(buffer.text(), "a# b# c#");
+}
