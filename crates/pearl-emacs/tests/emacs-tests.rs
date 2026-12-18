@@ -2233,3 +2233,103 @@ fn given_a_planted_mark_when_cu_end_then_the_mark_stays_where_it_was() {
     assert_eq!(buffer.caret(), 60);
     assert_eq!(buffer.mark(), Some(20));
 }
+
+#[rstest]
+fn given_a_run_of_typed_characters_when_undo_arrives_then_the_whole_run_returns() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("");
+    for c in "hello".chars() {
+        press(&mut emacs, &mut buffer, Key::ch(c));
+    }
+    assert_eq!(buffer.text(), "hello");
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "", "consecutive self-inserts are one step");
+}
+
+#[rstest]
+fn given_a_typed_word_then_a_motion_then_more_writing_when_undo_arrives_then_each_run_goes_apart() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("");
+    for c in "ab".chars() {
+        press(&mut emacs, &mut buffer, Key::ch(c));
+    }
+    press(&mut emacs, &mut buffer, Key::ch('b').ctrl());
+    for c in "cd".chars() {
+        press(&mut emacs, &mut buffer, Key::ch(c));
+    }
+    assert_eq!(buffer.text(), "acdb");
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "ab");
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "");
+}
+
+#[rstest]
+fn given_a_rectangle_string_command_when_undo_arrives_then_every_row_returns() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    buffer.set_caret(4);
+    buffer.set_mark(0);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('t'));
+    for c in "-".chars() {
+        press(&mut emacs, &mut buffer, Key::ch(c));
+    }
+    press(&mut emacs, &mut buffer, Key::enter());
+    assert_eq!(buffer.text(), "-one\n-two");
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "one\ntwo", "the rectangle write is one step");
+}
+
+#[rstest]
+fn given_a_half_typed_chord_when_control_g_arrives_then_the_chord_is_cancelled() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("");
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    assert_eq!(emacs.pending(), Some('x'));
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('g').ctrl()),
+        Outcome::Handled
+    );
+    assert_eq!(emacs.pending(), None);
+    press(&mut emacs, &mut buffer, Key::ch('a'));
+    assert_eq!(buffer.text(), "a");
+}
+
+#[rstest]
+fn given_a_live_search_when_the_draft_has_matches_then_the_host_can_draw_them_all() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    for c in "one".chars() {
+        press(&mut emacs, &mut buffer, Key::ch(c));
+    }
+    assert_eq!(emacs.query_matches(&buffer), vec![(0, 3), (8, 11)]);
+    assert_eq!(emacs.query_error(), None);
+}
+
+#[rstest]
+fn given_a_refused_pattern_when_the_search_is_live_then_the_host_gets_the_reason() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    for c in "\\v(".chars() {
+        press(&mut emacs, &mut buffer, Key::ch(c));
+    }
+    assert!(emacs.query_error().is_some());
+    assert!(emacs.query_matches(&buffer).is_empty());
+}
+
+#[rstest]
+fn given_control_meta_w_before_a_kill_when_two_cuts_happen_then_the_ring_joins_them() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
+    assert_eq!(buffer.text(), "\ntwo");
+    press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('w').ctrl().alt());
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
+    assert_eq!(emacs.killed(), "onetwo");
+}

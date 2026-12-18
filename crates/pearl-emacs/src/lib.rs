@@ -178,6 +178,9 @@ pub struct Emacs {
     /// The columns `M-q` folds to. The host owns the glass and reports its
     /// width; until then this is the conventional eighty.
     width: usize,
+    /// Whether the open undo group is the run of self-inserting characters
+    /// currently being typed, so the next one continues the same step.
+    insert_group: bool,
 }
 
 /// How deep a replay may nest. A macro that plays itself is a hang, and a
@@ -212,6 +215,7 @@ impl Default for Emacs {
             replacing: false,
             replace_spans: Vec::new(),
             width: DEFAULT_WIDTH,
+            insert_group: false,
         }
     }
 }
@@ -266,6 +270,30 @@ impl Emacs {
         self.query.as_ref()
     }
 
+    /// Every match of the live query in the draft, as character ranges. A host
+    /// draws these under the caret's current match; an empty or invalid query
+    /// finds nothing.
+    pub fn query_matches(&self, buffer: &Buffer) -> Vec<(usize, usize)> {
+        let Some(query) = self.query.as_ref() else {
+            return Vec::new();
+        };
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let chars: Vec<char> = buffer.text().chars().collect();
+        Needle::of(query.text()).find_all(&chars)
+    }
+
+    /// Why the live query cannot be compiled, in words a host may print. A
+    /// literal query has no error; only a refused `\v` pattern does.
+    pub fn query_error(&self) -> Option<String> {
+        let query = self.query.as_ref()?;
+        let source = query.text().strip_prefix("\\v")?;
+        Pattern::compile(source)
+            .err()
+            .map(|error| error.to_string())
+    }
+
     /// The prefix waiting for its finishing key, for a host that wants to
     /// say on screen that a chord is half done. `x` is `C-x`, `r` is
     /// `C-x r`, `g` is `M-g`, and `z` is `M-z`.
@@ -278,6 +306,46 @@ impl Emacs {
     /// replay go straight to `handle_one` and never become a command of their
     /// own.
     pub fn handle(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
+        if self.repeating || self.depth > 0 {
+            return self.handle_tracked(key, buffer, map);
+        }
+        // A run of plain characters is one undo step, the way emacs
+        // amalgamates consecutive self-insert commands. Every other command
+        // is a step of its own.
+        let typing = self.self_insert(key);
+        if typing {
+            if !self.insert_group {
+                buffer.begin_group();
+                self.insert_group = true;
+            }
+        } else {
+            if self.insert_group {
+                buffer.end_group();
+                self.insert_group = false;
+            }
+            buffer.begin_group();
+        }
+        let outcome = self.handle_tracked(key, buffer, map);
+        if !typing {
+            buffer.end_group();
+        }
+        outcome
+    }
+
+    /// Whether this key falls through to inserting its own character: a plain
+    /// character with no prompt, chord, mark command or argument waiting.
+    fn self_insert(&self, key: Key) -> bool {
+        !key.ctrl
+            && !key.alt
+            && matches!(key.code, Code::Char(_))
+            && self.query.is_none()
+            && self.rectangle.is_none()
+            && self.pending.is_none()
+            && !self.goto
+            && self.argument.is_none()
+    }
+
+    fn handle_tracked(&mut self, key: Key, buffer: &mut Buffer, map: &KeyMap) -> Outcome {
         // A run of `M-@` extends one mark; arguments belong to the command.
         // Checked before the early returns so a query or a replay cannot
         // leave the next `M-@` extending a mark the hand has forgotten.
@@ -287,19 +355,11 @@ impl Emacs {
         if self.repeating || self.depth > 0 || self.query.is_some() || self.rectangle.is_some() {
             return self.handle_one(key, buffer, map);
         }
-        // Motions leave the text alone, and plain insertion and deletion
-        // change its byte length. Only keep a copy for replacements, swaps
-        // and the editor's own Meta commands and multi-key chords.
         let command = map.on(key);
-        let len = buffer.text().len();
-        let may_replace = self.pending.is_some()
-            || key.alt
-            || buffer.selection().is_some()
-            || matches!(command, Some(Command::Transpose | Command::YankPop));
-        let before = may_replace.then(|| buffer.text().to_owned());
+        let before_rev = buffer.revision();
         let was_x = self.pending == Some('x');
         let outcome = self.handle_one(key, buffer, map);
-        let changed = buffer.text().len() != len || before.is_some_and(|old| old != buffer.text());
+        let changed = buffer.revision() != before_rev;
         self.track(key, changed, was_x, command, &outcome);
         outcome
     }
@@ -347,6 +407,13 @@ impl Emacs {
         if self.rectangle.is_some() {
             return self.rectangle_key(key, buffer);
         }
+        if self.pending.is_some()
+            && (key.code == Code::Escape || (key.ctrl && !key.alt && key.code == Code::Char('g')))
+        {
+            self.pending = None;
+            self.interrupt();
+            return Outcome::Handled;
+        }
         if let Some(keys) = self.recording.as_mut() {
             keys.push(key);
         }
@@ -380,6 +447,11 @@ impl Emacs {
         if key.ctrl && key.alt && !key.shift {
             if let Code::Char(c @ ('f' | 'b' | 'k' | ' ')) = key.code {
                 return self.expression(c, buffer);
+            }
+            if key.code == Code::Char('w') {
+                self.killing = true;
+                self.yanked = None;
+                return Outcome::Handled;
             }
         }
         // `C-M-@` marks the balanced expression under the caret. The

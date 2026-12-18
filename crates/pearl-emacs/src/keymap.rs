@@ -140,6 +140,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "C-k|C-y",
             "kill to the end of the line, and put what was killed back",
         ),
+        ("C-M-w", "make the next kill join the one before it"),
         ("M-y", "put back the kill before the one just put back"),
         ("C-w|M-w", "cut and copy the marked words"),
         ("C-c|C-S-x|C-v", "copy, cut or paste through the kill ring"),
