@@ -167,7 +167,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "C-d|C-t",
             "delete the character under the caret, or swap two characters",
         ),
-        ("C-o", "open a line above, the caret staying where it is"),
+        (
+            "C-o|C-x C-o",
+            "open a line above, or collapse the blank lines around the caret",
+        ),
         (
             "M-<|M->",
             "the start and the end of the draft; C-u puts the caret N/10 of the way from that end",
@@ -252,7 +255,7 @@ pub fn help_zh() -> Vec<(&'static str, &'static str)> {
         "把光标行放到屏幕中间、顶部和底部；视图归宿主",
         "删除到行首",
         "删除光标处字符，或交换两个字符",
-        "在上方开一行，光标留在原处",
+        "在上方开一行，或合并光标周围的空行",
         "草稿开头和结尾；C-u 从该端走 N/10",
         "询问行号并跳到该行首字符",
         "向前/向后搜索；M-r 正则，M-c 折叠大小写，C-w 取词，Enter 保留，C-g 取消",

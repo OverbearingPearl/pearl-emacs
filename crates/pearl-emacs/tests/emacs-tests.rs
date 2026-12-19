@@ -2588,3 +2588,19 @@ fn given_a_cached_search_when_the_draft_changes_then_the_matches_are_recomputed(
     buffer.insert("one ");
     assert_eq!(emacs.search_matches(&buffer).len(), 3);
 }
+
+#[rstest]
+fn given_blank_lines_around_the_caret_when_control_x_control_o_arrives_then_they_collapse() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\n\n\ntwo");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('o'));
+    assert_eq!(buffer.text(), "one\ntwo");
+    let mut next = Emacs::new();
+    let mut other = Buffer::new("one\ntwo\n\nthree");
+    other.set_caret(5);
+    press(&mut next, &mut other, Key::ch('x').ctrl());
+    press(&mut next, &mut other, Key::ch('o'));
+    assert_eq!(other.text(), "one\ntwo\nthree");
+}

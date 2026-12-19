@@ -1164,6 +1164,7 @@ impl Emacs {
                 Outcome::Handled
             }
             Code::Char('t') | Code::Char('T') => self.transpose_lines(buffer),
+            Code::Char('o') | Code::Char('O') => self.delete_blank_lines(buffer),
             // `C-x r` is emacs's rectangle prefix; the third key says whether
             // to delete, kill, or write a string on every row.
             Code::Char('r') | Code::Char('R') => {
@@ -1172,6 +1173,63 @@ impl Emacs {
             }
             _ => Outcome::Ignored,
         }
+    }
+
+    /// `C-x C-o`: collapse the blank lines around the caret. On a blank line
+    /// the whole blank run goes; on a text line the blank run just below it.
+    fn delete_blank_lines(&mut self, buffer: &mut Buffer) -> Outcome {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        if chars.is_empty() {
+            return Outcome::Ignored;
+        }
+        let caret = buffer.caret().min(chars.len());
+        let (line_start, line_end) = buffer.line_range(caret);
+        let content_end = if line_end > line_start && chars.get(line_end - 1) == Some(&'\n') {
+            line_end - 1
+        } else {
+            line_end
+        };
+        let blank = |start: usize, end: usize| -> bool {
+            chars
+                .get(start..end)
+                .is_some_and(|line| line.iter().all(|c| c.is_whitespace()))
+        };
+        let on_blank = blank(line_start, content_end);
+        let mut from = line_start;
+        let mut to = line_end;
+        if on_blank {
+            while from > 0 {
+                let prev_end = from - 1;
+                let mut prev_start = prev_end;
+                while prev_start > 0 && chars[prev_start - 1] != '\n' {
+                    prev_start -= 1;
+                }
+                if blank(prev_start, prev_end) {
+                    from = prev_start;
+                } else {
+                    break;
+                }
+            }
+        } else {
+            from = line_end;
+            to = line_end;
+        }
+        while to < chars.len() {
+            let mut line_stop = to;
+            while line_stop < chars.len() && chars[line_stop] != '\n' {
+                line_stop += 1;
+            }
+            if !blank(to, line_stop) {
+                break;
+            }
+            to = (line_stop + 1).min(chars.len());
+        }
+        if from >= to {
+            return Outcome::Ignored;
+        }
+        buffer.cut(from, to);
+        buffer.set_caret(from.min(buffer.len_chars()));
+        Outcome::Handled
     }
 
     /// The third key of `C-x r`: delete or kill the columns, write a string
