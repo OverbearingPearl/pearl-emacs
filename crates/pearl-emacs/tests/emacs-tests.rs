@@ -2604,3 +2604,19 @@ fn given_blank_lines_around_the_caret_when_control_x_control_o_arrives_then_they
     press(&mut next, &mut other, Key::ch('o'));
     assert_eq!(other.text(), "one\ntwo\nthree");
 }
+
+#[rstest]
+fn given_a_rectangle_string_when_backspace_arrives_then_the_last_character_goes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("ab\ncd");
+    buffer.set_caret(1);
+    buffer.set_mark(3);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('t'));
+    keys(&mut emacs, &mut buffer, "xy");
+    press(&mut emacs, &mut buffer, Key::new(Code::Backspace));
+    assert_eq!(emacs.rect_input().as_deref(), Some("String rectangle: x"));
+    press(&mut emacs, &mut buffer, Key::enter());
+    assert_eq!(buffer.text(), "xab\nxcd");
+}

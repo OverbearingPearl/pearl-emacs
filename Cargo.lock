@@ -92,7 +92,7 @@ dependencies = [
 [[package]]
 name = "pearl-text"
 version = "0.1.4"
-source = "git+https://github.com/OverbearingPearl/pearl-text.git#aa3c9ea59b5ffe3aff54772f1a20c82ade773e25"
+source = "git+https://github.com/OverbearingPearl/pearl-text.git#a7e63acc64557f381785184e43c473abc5f95ee9"
 
 [[package]]
 name = "pin-project-lite"

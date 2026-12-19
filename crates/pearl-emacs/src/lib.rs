@@ -1385,6 +1385,10 @@ impl Emacs {
                 rect.text.push(c);
                 Outcome::Handled
             }
+            Code::Backspace => {
+                rect.text.pop();
+                Outcome::Handled
+            }
             Code::Enter => {
                 let rect = self.rectangle.take().expect("a rectangle string was open");
                 self.finish_rect_insert(rect, buffer)
