@@ -212,7 +212,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "C-x r d|k|t|y|o|N|s|i",
-            "delete, kill, write, put back, open, number, copy/insert register",
+            "delete, kill, write, put back, open, number, register; m/b bookmarks, SPC/j points",
         ),
         (
             "C-j",
@@ -268,7 +268,7 @@ pub fn help_zh() -> Vec<(&'static str, &'static str)> {
         "设置标记；C-u C-Space 在旧标记间回溯",
         "标记整个草稿",
         "交换光标和标记，或与上一行交换当前行",
-        "矩形：删除、剪切、写入、放回、打开、编号、复制/插入寄存器",
+        "矩形：删除、剪切、写入、放回、打开、编号、寄存器；m/b 书签，SPC/j 位置",
         "换行，终端能区分 C-m 时可用",
         "离开输入并放下草稿",
     ];

@@ -48,6 +48,7 @@ use pearl_text::{
     Buffer, Code, Command, Key, KeyMap, Needle, Outcome, Pattern, PatternMatch, Query,
     ReplacementStyle, expand_replacement,
 };
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 mod keymap;
@@ -70,6 +71,16 @@ struct RectInsert {
     text: String,
     prompt: &'static str,
     number: bool,
+}
+
+/// The last search matches, cached by draft revision and query so a host
+/// drawing every frame does not rescan the draft.
+#[derive(Debug, Clone, Default)]
+struct MatchCache {
+    revision: Option<u64>,
+    text: String,
+    folded: bool,
+    matches: Vec<(usize, usize)>,
 }
 
 /// How many old marks a ring holds. The rest fall off the front.
@@ -123,8 +134,14 @@ pub struct Emacs {
     highlight: bool,
     /// Whether the last confirmed search folded case.
     last_folded: bool,
+    /// Matches of the last query, reused while the draft and query hold still.
+    match_cache: RefCell<MatchCache>,
     /// Character registers for `C-x r s` and `C-x r i`.
     registers: BTreeMap<char, String>,
+    /// Bookmarks set with `C-x r m` and jumped to with `C-x r b`.
+    bookmarks: BTreeMap<char, usize>,
+    /// Point registers stored with `C-x r SPC` and jumped to with `C-x r j`.
+    points: BTreeMap<char, usize>,
     /// The keys of the last command that wrote to the buffer, which `C-x z`
     /// plays back. Motions, undo and the repeat itself leave it alone.
     last_command: Vec<Key>,
@@ -185,7 +202,10 @@ impl Default for Emacs {
             search_folded: false,
             highlight: true,
             last_folded: false,
+            match_cache: RefCell::new(MatchCache::default()),
             registers: BTreeMap::new(),
+            bookmarks: BTreeMap::new(),
+            points: BTreeMap::new(),
             last_command: Vec::new(),
             change: Vec::new(),
             repeating: false,
@@ -256,15 +276,33 @@ impl Emacs {
         self.query.as_ref()
     }
 
+    fn matches_for(&self, buffer: &Buffer, text: &str, folded: bool) -> Vec<(usize, usize)> {
+        let revision = buffer.revision();
+        {
+            let cache = self.match_cache.borrow();
+            if cache.revision == Some(revision) && cache.text == text && cache.folded == folded {
+                return cache.matches.clone();
+            }
+        }
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let matches = Needle::of_with(text, folded).find_all(&chars);
+        *self.match_cache.borrow_mut() = MatchCache {
+            revision: Some(revision),
+            text: text.to_string(),
+            folded,
+            matches: matches.clone(),
+        };
+        matches
+    }
+
     /// The matches the host should paint: the live query while one is being
     /// typed, or the last confirmed search while highlighting is on.
     pub fn search_matches(&self, buffer: &Buffer) -> Vec<(usize, usize)> {
-        let chars: Vec<char> = buffer.text().chars().collect();
         if let Some(query) = &self.query {
             if query.is_empty() {
                 return Vec::new();
             }
-            return Needle::of_with(query.text(), self.search_folded).find_all(&chars);
+            return self.matches_for(buffer, query.text(), self.search_folded);
         }
         if !self.highlight {
             return Vec::new();
@@ -275,7 +313,7 @@ impl Emacs {
         if query.is_empty() {
             return Vec::new();
         }
-        Needle::of_with(query.text(), self.last_folded).find_all(&chars)
+        self.matches_for(buffer, query.text(), self.last_folded)
     }
 
     /// Every match of the live query in the draft, as character ranges. A host
@@ -288,8 +326,7 @@ impl Emacs {
         if query.is_empty() {
             return Vec::new();
         }
-        let chars: Vec<char> = buffer.text().chars().collect();
-        Needle::of_with(query.text(), self.search_folded).find_all(&chars)
+        self.matches_for(buffer, query.text(), self.search_folded)
     }
 
     /// Why the live query cannot be compiled, in words a host may print. A
@@ -430,6 +467,10 @@ impl Emacs {
                 'r' => self.rectangle_command(key, buffer),
                 's' => self.copy_to_register(key, buffer),
                 'i' => self.insert_register(key, buffer),
+                'm' => self.set_bookmark(key, buffer),
+                'b' => self.jump_map(key, buffer, true),
+                'p' => self.store_point(key, buffer),
+                'j' => self.jump_map(key, buffer, false),
                 'z' => self.zap(key, buffer),
                 'g' => {
                     if key.code == Code::Char('g') && !key.ctrl {
@@ -1153,6 +1194,22 @@ impl Emacs {
                 self.pending = Some('i');
                 Outcome::Handled
             }
+            Code::Char('m') | Code::Char('M') => {
+                self.pending = Some('m');
+                Outcome::Handled
+            }
+            Code::Char('b') | Code::Char('B') => {
+                self.pending = Some('b');
+                Outcome::Handled
+            }
+            Code::Char(' ') => {
+                self.pending = Some('p');
+                Outcome::Handled
+            }
+            Code::Char('j') | Code::Char('J') => {
+                self.pending = Some('j');
+                Outcome::Handled
+            }
             Code::Char('y') | Code::Char('Y') => self.yank_rectangle(buffer),
             _ => Outcome::Ignored,
         }
@@ -1402,6 +1459,47 @@ impl Emacs {
         buffer.set_caret(left_start);
         buffer.insert(&turned);
         buffer.set_caret(landing);
+        Outcome::Handled
+    }
+
+    fn register_name(key: Key) -> Option<char> {
+        if key.ctrl || key.alt {
+            return None;
+        }
+        match key.code {
+            Code::Char(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    fn set_bookmark(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        let Some(name) = Self::register_name(key) else {
+            return Outcome::Ignored;
+        };
+        self.bookmarks.insert(name, buffer.caret());
+        Outcome::Handled
+    }
+
+    fn jump_map(&mut self, key: Key, buffer: &mut Buffer, bookmark: bool) -> Outcome {
+        let Some(name) = Self::register_name(key) else {
+            return Outcome::Ignored;
+        };
+        let at = if bookmark {
+            self.bookmarks.get(&name).copied()
+        } else {
+            self.points.get(&name).copied()
+        };
+        match at {
+            Some(at) => self.move_to(buffer, at.min(buffer.len_chars())),
+            None => Outcome::Ignored,
+        }
+    }
+
+    fn store_point(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        let Some(name) = Self::register_name(key) else {
+            return Outcome::Ignored;
+        };
+        self.points.insert(name, buffer.caret());
         Outcome::Handled
     }
 

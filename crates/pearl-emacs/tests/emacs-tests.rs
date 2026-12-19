@@ -2541,3 +2541,50 @@ fn given_the_help_when_it_is_read_in_chinese_then_every_row_has_a_translation() 
         );
     }
 }
+
+#[rstest]
+fn given_a_bookmark_when_it_is_jumped_to_then_the_caret_returns() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('m'));
+    press(&mut emacs, &mut buffer, Key::ch('a'));
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('b'));
+    press(&mut emacs, &mut buffer, Key::ch('a'));
+    assert_eq!(buffer.caret(), 0);
+}
+
+#[rstest]
+fn given_a_point_register_when_it_is_jumped_to_then_the_caret_returns() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one\ntwo");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch(' '));
+    press(&mut emacs, &mut buffer, Key::ch('b'));
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('j'));
+    press(&mut emacs, &mut buffer, Key::ch('b'));
+    assert_eq!(buffer.caret(), 4);
+}
+
+#[rstest]
+fn given_a_cached_search_when_the_draft_changes_then_the_matches_are_recomputed() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "one");
+    press(&mut emacs, &mut buffer, Key::enter());
+    assert_eq!(emacs.search_matches(&buffer).len(), 2);
+    buffer.insert("one ");
+    assert_eq!(emacs.search_matches(&buffer).len(), 3);
+}

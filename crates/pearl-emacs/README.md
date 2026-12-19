@@ -99,7 +99,10 @@ highlight off and on. `M--` also makes `M-k` kill the previous sentence, and
 
 `M--` makes the numeric argument negative, turning motions and word kills
 around. In a live search `M-r` toggles the lite pattern dialect and `M-c`
-folds case. `C-M-u` and `C-M-d` move out of and into a list, and `C-M-t`
+folds case. `C-x r m{a-z}` sets a bookmark and `C-x r b{a-z}` jumps to it; `C-x r SPC{a-z}`
+stores a point register and `C-x r j{a-z}` returns to it.
+
+`C-M-u` and `C-M-d` move out of and into a list, and `C-M-t`
 trades the expressions around the caret. `C-x r` also takes `o` (open a
 rectangle with blanks), `N` (number its rows) and `s`/`i` (copy the region
 to, or insert, a character register). In `M-%` and `C-M-%`, `\1`..`\9` in
