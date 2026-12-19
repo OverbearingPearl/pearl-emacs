@@ -470,6 +470,7 @@ pub(crate) fn is_argument_key(key: Key) -> bool {
     match key.code {
         Code::Char('u') => key.ctrl && !key.alt,
         Code::Char('0'..='9') => key.ctrl || key.alt,
+        Code::Char('-') => key.alt && !key.ctrl,
         _ => false,
     }
 }
@@ -493,4 +494,38 @@ pub(crate) fn is_kill(command: Command) -> bool {
 /// put it back and a host can share it with the system clipboard.
 pub(crate) fn fills_ring(command: Command) -> bool {
     is_kill(command) || command == Command::CopySelection
+}
+
+/// `C-M-u`: the opening delimiter of the list that holds `from`.
+pub(crate) fn up_sexp(chars: &[char], from: usize) -> Option<usize> {
+    let opener = |c: char| matches!(c, '(' | '[' | '{');
+    let closer = |c: char| matches!(c, ')' | ']' | '}');
+    let mut depth = 0usize;
+    let mut at = from.min(chars.len());
+    while at > 0 {
+        at -= 1;
+        let c = chars[at];
+        if closer(c) {
+            depth += 1;
+        } else if opener(c) {
+            if depth == 0 {
+                return Some(at);
+            }
+            depth -= 1;
+        }
+    }
+    None
+}
+
+/// `C-M-d`: just after the next opening delimiter after `from`.
+pub(crate) fn down_sexp(chars: &[char], from: usize) -> Option<usize> {
+    let opener = |c: char| matches!(c, '(' | '[' | '{');
+    let mut at = from.min(chars.len());
+    while at < chars.len() {
+        if opener(chars[at]) {
+            return Some(at + 1);
+        }
+        at += 1;
+    }
+    None
 }

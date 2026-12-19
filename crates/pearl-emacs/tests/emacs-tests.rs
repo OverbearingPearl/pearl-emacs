@@ -2362,3 +2362,125 @@ fn given_control_meta_percent_when_a_pattern_is_typed_then_every_match_is_replac
     press(&mut emacs, &mut buffer, Key::ch('!'));
     assert_eq!(buffer.text(), "a# b# c#");
 }
+
+#[rstest]
+fn given_a_negative_argument_when_a_motion_arrives_then_it_walks_the_other_way() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('-').alt());
+    press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    assert_eq!(buffer.caret(), 3);
+    press(&mut emacs, &mut buffer, Key::ch('-').alt());
+    press(&mut emacs, &mut buffer, Key::ch('3'));
+    press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
+    assert_eq!(buffer.caret(), 0);
+}
+
+#[rstest]
+fn given_a_live_search_when_meta_r_arrives_then_the_query_becomes_a_pattern() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a12b");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, r"\d+");
+    assert_eq!(
+        buffer.selection(),
+        None,
+        "a literal backslash-d finds nothing"
+    );
+    press(&mut emacs, &mut buffer, Key::ch('r').alt());
+    assert_eq!(buffer.selection(), Some((1, 3)));
+    assert!(emacs.query().expect("query").text().starts_with("\\v"));
+}
+
+#[rstest]
+fn given_a_live_search_when_meta_c_arrives_then_case_folds() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("Hello");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "hello");
+    assert_eq!(buffer.selection(), None);
+    press(&mut emacs, &mut buffer, Key::ch('c').alt());
+    assert_eq!(buffer.selection(), Some((0, 5)));
+}
+
+#[rstest]
+fn given_a_nested_list_when_control_meta_u_and_d_arrive_then_the_level_moves() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("(a (b) c)");
+    buffer.set_caret(4);
+    press(&mut emacs, &mut buffer, Key::ch('u').ctrl().alt());
+    assert_eq!(buffer.caret(), 3);
+    press(&mut emacs, &mut buffer, Key::ch('d').ctrl().alt());
+    assert_eq!(buffer.caret(), 4);
+}
+
+#[rstest]
+fn given_two_expressions_when_control_meta_t_arrives_then_they_trade_places() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("foo bar");
+    buffer.set_caret(3);
+    press(&mut emacs, &mut buffer, Key::ch('t').ctrl().alt());
+    assert_eq!(buffer.text(), "bar foo");
+}
+
+#[rstest]
+fn given_a_marked_rectangle_when_open_rectangle_arrives_then_each_row_gains_blanks() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("ab\ncd");
+    buffer.set_caret(1);
+    buffer.set_mark(3);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('o'));
+    assert_eq!(buffer.text(), "  ab\n  cd");
+}
+
+#[rstest]
+fn given_a_marked_rectangle_when_number_rectangle_arrives_then_rows_are_numbered() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("ab\ncd");
+    buffer.set_caret(1);
+    buffer.set_mark(3);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('N'));
+    assert_eq!(emacs.rect_input().as_deref(), Some("Number rectangle: "));
+    press(&mut emacs, &mut buffer, Key::ch('1'));
+    press(&mut emacs, &mut buffer, Key::enter());
+    assert_eq!(buffer.text(), "1ab\n2cd");
+}
+
+#[rstest]
+fn given_a_register_when_the_region_is_copied_and_inserted_then_the_words_come_back() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("hello world");
+    buffer.set_caret(5);
+    buffer.set_mark(0);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('s'));
+    press(&mut emacs, &mut buffer, Key::ch('a'));
+    buffer.set_caret(11);
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('r'));
+    press(&mut emacs, &mut buffer, Key::ch('i'));
+    press(&mut emacs, &mut buffer, Key::ch('a'));
+    assert_eq!(buffer.text(), "hello worldhello");
+}
+
+#[rstest]
+fn given_a_regexp_replace_with_groups_when_answered_then_the_capture_is_written() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a1 b22");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('%').ctrl().alt());
+    keys(&mut emacs, &mut buffer, r"(\d+)");
+    press(&mut emacs, &mut buffer, Key::ch('/'));
+    keys(&mut emacs, &mut buffer, r"[\1]");
+    press(&mut emacs, &mut buffer, Key::enter());
+    press(&mut emacs, &mut buffer, Key::ch('!'));
+    assert_eq!(buffer.text(), "a[1] b[22]");
+}

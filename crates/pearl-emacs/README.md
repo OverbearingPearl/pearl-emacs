@@ -93,6 +93,14 @@ paste. Where the terminal distinguishes Shift, `C-S-c`, `C-S-x` and `C-S-v`
 copy, cut and paste. Plain `C-x` stays a prefix even with a selection. A host
 can bind it to `Command::KillSelection` instead, giving up the prefix.
 
+`M--` makes the numeric argument negative, turning motions and word kills
+around. In a live search `M-r` toggles the lite pattern dialect and `M-c`
+folds case. `C-M-u` and `C-M-d` move out of and into a list, and `C-M-t`
+trades the expressions around the caret. `C-x r` also takes `o` (open a
+rectangle with blanks), `N` (number its rows) and `s`/`i` (copy the region
+to, or insert, a character register). In `M-%` and `C-M-%`, `\1`..`\9` in
+the replacement expand to capture groups and `\&` is the whole match.
+
 The host owns the system clipboard. It can export `killed()` after a copy or
 kill and call `feed_words()` with new clipboard text before a yank. `C-y`
 replaces the marked region, and `M-y` replaces just that yank in one edit.

@@ -99,11 +99,13 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "one character forward and back, one line down and up",
         ),
         ("M-m", "the first nonblank on this line"),
-        ("C-M-f|C-M-b", "cross expressions forward or back"),
-        ("C-M-SPC", "extend the mark forward by expression"),
         (
-            "C-M-k",
-            "kill one expression or as many as the count asks for",
+            "C-M-f|C-M-b|C-M-u|C-M-d|C-M-t",
+            "cross expressions, move out of/into a list, trade two",
+        ),
+        (
+            "C-M-SPC|C-M-k",
+            "extend the mark by expression, or kill one (with a count)",
         ),
         (
             "M-z",
@@ -127,21 +129,20 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "fold the caret's paragraph into lines that fit the host's width",
         ),
         (
-            "M-u|M-l|M-c",
-            "upper, lower, or capitalize the region when marked, else the word",
+            "M-u|M-l|M-c|M-t",
+            "upper, lower or capitalize a region or word; trade two words",
         ),
         (
             "M-k",
             "kill through the end of the sentence, or several with a count",
         ),
-        ("M-t", "trade the word here with the next one"),
         ("M-^", "join the line above onto this one"),
         (
             "C-k|C-y",
-            "kill to the end of the line, and put what was killed back",
+            "kill to line end, put it back, and walk back through older kills",
         ),
-        ("C-M-w", "make the next kill join the one before it"),
         ("M-y", "put back the kill before the one just put back"),
+        ("C-M-w", "make the next kill join the one before it"),
         ("C-w|M-w", "cut and copy the marked words"),
         ("C-c|C-S-x|C-v", "copy, cut or paste through the kill ring"),
         ("M-d|M-\u{232b}", "kill the next word and the word behind"),
@@ -154,16 +155,18 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "mark the balanced pair under the caret, or the word when there is none",
         ),
         (
-            "C-u|C-3",
-            "a number: do the next command that many times, or at M-< and M-> go N/10 of the way in",
+            "C-u|C-3|M--",
+            "a number: repeat next command, N/10 at M-< and M->; M-- goes the other way",
         ),
         (
             "C-l",
             "put the caret's row mid-screen, then at the top and the bottom; the host owns the view",
         ),
         ("C-0 C-k", "kill back to the start of the line"),
-        ("C-d", "delete the character under the caret"),
-        ("C-t", "swap the two characters at the caret"),
+        (
+            "C-d|C-t",
+            "delete the character under the caret, or swap two characters",
+        ),
         ("C-o", "open a line above, the caret staying where it is"),
         (
             "M-<|M->",
@@ -175,12 +178,12 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "C-s|C-r",
-            "search forward or back; start the query with \\v for a pattern, C-w adds a word, C-s again for next, Enter keeps, C-g cancels",
+            "search forward/back; M-r pattern, M-c case, C-w word, Enter keep, C-g cancel",
         ),
         ("M-p|M-n", "in a search, recall older or newer queries"),
         (
             "M-%",
-            "replace matches one at a time: y writes, n skips, ! all, q stops",
+            "replace one by one (\\1 is a group): y writes, n skips, ! all, q stops",
         ),
         (
             "C-M-s|C-M-r",
@@ -204,13 +207,12 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         ("C-x h", "mark the whole draft"),
         (
-            "C-x C-x",
-            "put the caret where the mark is, and the mark where it was",
+            "C-x C-x|C-x C-t",
+            "trade the caret with the mark, or this line with the one above",
         ),
-        ("C-x C-t", "trade this line with the one above"),
         (
-            "C-x r d|k|t|y",
-            "delete the marked rectangle, kill it, write on each row, or put it back",
+            "C-x r d|k|t|y|o|N|s|i",
+            "delete, kill, write, put back, open, number, copy/insert register",
         ),
         (
             "C-j",

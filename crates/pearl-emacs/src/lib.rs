@@ -44,45 +44,11 @@
 //! is a default, not a law: bind `⏎` to [`Command::Submit`] and the editor
 //! hands that key back to the host instead of editing.
 
-use pearl_text::{Buffer, Code, Command, Key, KeyMap, Outcome, Pattern, Query, find, find_all};
-
-/// A query's matches, with the `\v` prefix opting into the shared lite
-/// dialect. The prefix stays in the query text so the host draws the mark;
-/// only the matching code strips it. A pattern the dialect refuses matches
-/// nothing -- it never falls back to reading the meta characters literally.
-enum Needle {
-    Literal(Vec<char>),
-    Pattern(Pattern),
-    Invalid,
-}
-
-impl Needle {
-    fn of(text: &str) -> Self {
-        match text.strip_prefix("\\v") {
-            Some(source) => match Pattern::compile(source) {
-                Ok(pattern) => Self::Pattern(pattern),
-                Err(_) => Self::Invalid,
-            },
-            None => Self::Literal(text.chars().collect()),
-        }
-    }
-
-    fn find(&self, chars: &[char], from: usize, backward: bool) -> Option<(usize, usize)> {
-        match self {
-            Self::Literal(needle) => find(chars, needle, from, backward),
-            Self::Pattern(pattern) => pattern.find(chars, from, backward),
-            Self::Invalid => None,
-        }
-    }
-
-    fn find_all(&self, chars: &[char]) -> Vec<(usize, usize)> {
-        match self {
-            Self::Literal(needle) => find_all(chars, needle),
-            Self::Pattern(pattern) => pattern.find_all(chars),
-            Self::Invalid => Vec::new(),
-        }
-    }
-}
+use pearl_text::{
+    Buffer, Code, Command, Key, KeyMap, Needle, Outcome, Pattern, PatternMatch, Query,
+    ReplacementStyle, expand_replacement,
+};
+use std::collections::BTreeMap;
 
 mod keymap;
 mod kill_ring;
@@ -91,9 +57,9 @@ mod text;
 pub use keymap::{help, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
-    across_sexps, fills_ring, is_argument_key, is_kill, is_word, line_bounds, line_column,
-    paragraph_backward, paragraph_forward, paragraph_span, rectangle_geometry, reflow,
-    sentence_end, sentence_start, sexp_span, turn_case, word_end,
+    across_sexps, down_sexp, fills_ring, is_argument_key, is_kill, is_word, line_bounds,
+    line_column, paragraph_backward, paragraph_forward, paragraph_span, rectangle_geometry, reflow,
+    sentence_end, sentence_start, sexp_span, turn_case, up_sexp, word_end,
 };
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
@@ -102,6 +68,8 @@ use text::{
 struct RectInsert {
     positions: Vec<usize>,
     text: String,
+    prompt: &'static str,
+    number: bool,
 }
 
 /// How many old marks a ring holds. The rest fall off the front.
@@ -144,9 +112,15 @@ pub struct Emacs {
     /// The number `C-u` and the digit keys took, which repeats the next
     /// command. `None` is no argument, which is once.
     argument: Option<usize>,
+    /// Whether `M--` made the argument negative.
+    negative: bool,
     /// Whether digits are still arriving, so `C-3` starts a number and a
     /// digit after it adds to it.
     digits: bool,
+    /// Whether a live search folds case, toggled by `M-c` in the query.
+    search_folded: bool,
+    /// Character registers for `C-x r s` and `C-x r i`.
+    registers: BTreeMap<char, String>,
     /// The keys of the last command that wrote to the buffer, which `C-x z`
     /// plays back. Motions, undo and the repeat itself leave it alone.
     last_command: Vec<Key>,
@@ -175,6 +149,7 @@ pub struct Emacs {
     in_replacement: bool,
     replacing: bool,
     replace_spans: Vec<(usize, usize)>,
+    replace_words: Vec<String>,
     /// The columns `M-q` folds to. The host owns the glass and reports its
     /// width; until then this is the conventional eighty.
     width: usize,
@@ -201,7 +176,10 @@ impl Default for Emacs {
             last: Vec::new(),
             depth: 0,
             argument: None,
+            negative: false,
             digits: false,
+            search_folded: false,
+            registers: BTreeMap::new(),
             last_command: Vec::new(),
             change: Vec::new(),
             repeating: false,
@@ -214,6 +192,7 @@ impl Default for Emacs {
             in_replacement: false,
             replacing: false,
             replace_spans: Vec::new(),
+            replace_words: Vec::new(),
             width: DEFAULT_WIDTH,
             insert_group: false,
         }
@@ -263,6 +242,7 @@ impl Emacs {
     fn interrupt(&mut self) {
         self.killing = false;
         self.yanked = None;
+        self.negative = false;
     }
 
     /// The query being typed, for a host that wants to draw its prompt.
@@ -281,7 +261,7 @@ impl Emacs {
             return Vec::new();
         }
         let chars: Vec<char> = buffer.text().chars().collect();
-        Needle::of(query.text()).find_all(&chars)
+        Needle::of_with(query.text(), self.search_folded).find_all(&chars)
     }
 
     /// Why the live query cannot be compiled, in words a host may print. A
@@ -289,7 +269,7 @@ impl Emacs {
     pub fn query_error(&self) -> Option<String> {
         let query = self.query.as_ref()?;
         let source = query.text().strip_prefix("\\v")?;
-        Pattern::compile(source)
+        Pattern::compile_with(source, self.search_folded)
             .err()
             .map(|error| error.to_string())
     }
@@ -420,6 +400,8 @@ impl Emacs {
         if let Some(chord) = self.pending.take() {
             return match chord {
                 'r' => self.rectangle_command(key, buffer),
+                's' => self.copy_to_register(key, buffer),
+                'i' => self.insert_register(key, buffer),
                 'z' => self.zap(key, buffer),
                 'g' => {
                     if key.code == Code::Char('g') && !key.ctrl {
@@ -447,6 +429,22 @@ impl Emacs {
         if key.ctrl && key.alt && !key.shift {
             if let Code::Char(c @ ('f' | 'b' | 'k' | ' ')) = key.code {
                 return self.expression(c, buffer);
+            }
+            if let Code::Char(c @ ('u' | 'd')) = key.code {
+                let chars: Vec<char> = buffer.text().chars().collect();
+                let at = buffer.caret();
+                let to = if c == 'u' {
+                    up_sexp(&chars, at)
+                } else {
+                    down_sexp(&chars, at)
+                };
+                return match to {
+                    Some(to) if to != at => self.move_to(buffer, to),
+                    _ => Outcome::Ignored,
+                };
+            }
+            if key.code == Code::Char('t') {
+                return self.transpose_sexps(buffer);
             }
             if let Code::Char(c @ ('s' | 'r')) = key.code {
                 self.interrupt();
@@ -584,7 +582,20 @@ impl Emacs {
 
     fn count(&mut self) -> usize {
         self.digits = false;
+        self.negative = false;
+        self.take_times()
+    }
+
+    fn take_times(&mut self) -> usize {
+        self.digits = false;
+        self.negative = false;
         self.argument.take().unwrap_or(1)
+    }
+
+    fn take_signed(&mut self) -> isize {
+        let negative = std::mem::take(&mut self.negative);
+        let count = self.count() as isize;
+        if negative { -count } else { count }
     }
 
     fn move_to(&mut self, buffer: &mut Buffer, at: usize) -> Outcome {
@@ -601,7 +612,17 @@ impl Emacs {
     /// Motion and kill start at point. Marking advances the other end of
     /// the region instead, leaving point ready for the next command.
     fn expression(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
+        let negative = std::mem::take(&mut self.negative);
         let count = self.count();
+        let which = if negative {
+            match which {
+                'f' => 'b',
+                'b' => 'f',
+                other => other,
+            }
+        } else {
+            which
+        };
         self.yanked = None;
         if which != 'k' {
             self.killing = false;
@@ -727,7 +748,7 @@ impl Emacs {
             buffer.set_caret(end);
             return Outcome::Handled;
         }
-        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let times = self.take_times();
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
             let chars: Vec<char> = buffer.text().chars().collect();
@@ -756,7 +777,7 @@ impl Emacs {
     /// `M-k` takes the same stretch a counted `M-e` would cross, in one
     /// cut so a single undo restores all the sentences.
     fn kill_sentence(&mut self, buffer: &mut Buffer) -> Outcome {
-        let times = self.argument.take().unwrap_or(1);
+        let times = self.take_times();
         self.digits = false;
         self.yanked = None;
         let chars: Vec<char> = buffer.text().chars().collect();
@@ -790,7 +811,13 @@ impl Emacs {
     /// in. A count crosses that many sentences, the way an emacs argument
     /// repeats a motion.
     fn move_sentence(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
-        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let signed = self.take_signed();
+        let times = signed.unsigned_abs().max(1);
+        let which = if signed < 0 {
+            if which == 'a' { 'e' } else { 'a' }
+        } else {
+            which
+        };
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
             let chars: Vec<char> = buffer.text().chars().collect();
@@ -811,7 +838,13 @@ impl Emacs {
     /// `M-{` and `M-}`: the first line of the previous and next paragraph,
     /// their blank runs skipped. An emacs argument crosses that many.
     fn move_paragraph(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
-        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let signed = self.take_signed();
+        let times = signed.unsigned_abs().max(1);
+        let which = if signed < 0 {
+            if which == '{' { '}' } else { '{' }
+        } else {
+            which
+        };
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
             let chars: Vec<char> = buffer.text().chars().collect();
@@ -860,7 +893,7 @@ impl Emacs {
     /// fill is one edit -- one step of the buffer's undo -- and leaves the
     /// caret on the first word past its indent.
     fn fill_paragraph(&mut self, buffer: &mut Buffer) -> Outcome {
-        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let times = self.take_times();
         let mut caret = buffer.caret();
         let mut outcome = Outcome::Ignored;
         for step in 0..times {
@@ -915,7 +948,7 @@ impl Emacs {
     /// The blanks between them stay where they are, and the caret follows the
     /// word that moved into the second place.
     fn transpose_words(&mut self, buffer: &mut Buffer) -> Outcome {
-        let times = std::mem::take(&mut self.argument).unwrap_or(1);
+        let times = self.take_times();
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
             if !self.transpose_words_once(buffer) {
@@ -1059,7 +1092,17 @@ impl Emacs {
         match key.code {
             Code::Char('d') | Code::Char('D') => self.cut_rectangle(buffer, false),
             Code::Char('k') | Code::Char('K') => self.cut_rectangle(buffer, true),
-            Code::Char('t') | Code::Char('T') => self.begin_rect_insert(buffer),
+            Code::Char('t') | Code::Char('T') => self.begin_rect_insert(buffer, false),
+            Code::Char('N') => self.begin_rect_insert(buffer, true),
+            Code::Char('o') | Code::Char('O') => self.open_rectangle(buffer),
+            Code::Char('s') | Code::Char('S') => {
+                self.pending = Some('s');
+                Outcome::Handled
+            }
+            Code::Char('i') | Code::Char('I') => {
+                self.pending = Some('i');
+                Outcome::Handled
+            }
             Code::Char('y') | Code::Char('Y') => self.yank_rectangle(buffer),
             _ => Outcome::Ignored,
         }
@@ -1134,7 +1177,7 @@ impl Emacs {
 
     /// `C-x r t`: hold the string until enter, so an escape throws it away
     /// just as it would throw away a minibuffer answer.
-    fn begin_rect_insert(&mut self, buffer: &mut Buffer) -> Outcome {
+    fn begin_rect_insert(&mut self, buffer: &mut Buffer, number: bool) -> Outcome {
         let Some((first_line, last_line, first_col, _)) = rectangle_geometry(buffer) else {
             return Outcome::Ignored;
         };
@@ -1153,6 +1196,12 @@ impl Emacs {
         self.rectangle = Some(RectInsert {
             positions,
             text: String::new(),
+            prompt: if number {
+                "Number rectangle: "
+            } else {
+                "String rectangle: "
+            },
+            number,
         });
         Outcome::Handled
     }
@@ -1165,6 +1214,9 @@ impl Emacs {
         };
         match key.code {
             Code::Char(c) if !key.ctrl && !key.alt => {
+                if rect.number && !c.is_ascii_digit() {
+                    return Outcome::Ignored;
+                }
                 rect.text.push(c);
                 Outcome::Handled
             }
@@ -1187,15 +1239,127 @@ impl Emacs {
     /// Write one string at every row's column. Positions are descending, so
     /// inserting on a lower row cannot move the one waiting above it.
     fn finish_rect_insert(&mut self, rect: RectInsert, buffer: &mut Buffer) -> Outcome {
-        let RectInsert { positions, text } = rect;
+        let RectInsert {
+            positions,
+            text,
+            number,
+            ..
+        } = rect;
         let mut caret = buffer.caret();
-        for at in positions {
-            buffer.set_caret(at);
-            buffer.insert(&text);
-            caret = at + text.chars().count();
+        if number {
+            let start = text.trim().parse::<usize>().unwrap_or(1);
+            let rows = positions.len();
+            for (index, at) in positions.into_iter().enumerate() {
+                let value = start + (rows - 1 - index);
+                let body = value.to_string();
+                buffer.set_caret(at);
+                buffer.insert(&body);
+                caret = at + body.chars().count();
+            }
+        } else {
+            for at in positions {
+                buffer.set_caret(at);
+                buffer.insert(&text);
+                caret = at + text.chars().count();
+            }
         }
         buffer.set_caret(caret);
         Outcome::Handled
+    }
+
+    /// `C-x r o`: fill the marked columns with blanks on every row.
+    fn open_rectangle(&mut self, buffer: &mut Buffer) -> Outcome {
+        let Some((first_line, last_line, first_col, last_col)) = rectangle_geometry(buffer) else {
+            return Outcome::Ignored;
+        };
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let width = last_col + 1 - first_col;
+        let blanks = " ".repeat(width);
+        let mut targets = Vec::new();
+        for line in (first_line..=last_line).rev() {
+            let Some((start, end)) = line_bounds(&chars, line) else {
+                continue;
+            };
+            targets.push((start + first_col).min(end));
+        }
+        for at in targets {
+            buffer.set_caret(at);
+            buffer.insert(&blanks);
+        }
+        buffer.clear_mark();
+        Outcome::Handled
+    }
+
+    /// `C-x r s{reg}`: copy the marked region into a character register.
+    fn copy_to_register(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        let Code::Char(name) = key.code else {
+            return Outcome::Ignored;
+        };
+        if key.ctrl || key.alt {
+            return Outcome::Ignored;
+        }
+        let Some((from, to)) = buffer.selection() else {
+            return Outcome::Ignored;
+        };
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let words: String = chars[from..to].iter().collect();
+        self.registers.insert(name, words);
+        Outcome::Handled
+    }
+
+    /// `C-x r i{reg}`: put a character register's words at the caret.
+    fn insert_register(&mut self, key: Key, buffer: &mut Buffer) -> Outcome {
+        let Code::Char(name) = key.code else {
+            return Outcome::Ignored;
+        };
+        if key.ctrl || key.alt {
+            return Outcome::Ignored;
+        }
+        let Some(words) = self.registers.get(&name).cloned() else {
+            return Outcome::Ignored;
+        };
+        buffer.insert(&words);
+        Outcome::Handled
+    }
+
+    /// `C-M-t`: trade the expression before the caret with the one after it.
+    fn transpose_sexps(&mut self, buffer: &mut Buffer) -> Outcome {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let caret = buffer.caret();
+        let mut left_end = caret;
+        while left_end > 0 && chars[left_end - 1].is_whitespace() {
+            left_end -= 1;
+        }
+        let Some(left_start) = across_sexps(&chars, left_end, true, 1) else {
+            return Outcome::Ignored;
+        };
+        let mut right_start = caret;
+        while right_start < chars.len() && chars[right_start].is_whitespace() {
+            right_start += 1;
+        }
+        let Some(right_end) = across_sexps(&chars, right_start, false, 1) else {
+            return Outcome::Ignored;
+        };
+        if left_start >= left_end || right_start >= right_end {
+            return Outcome::Ignored;
+        }
+        let left: String = chars[left_start..left_end].iter().collect();
+        let middle: String = chars[left_end..right_start].iter().collect();
+        let right: String = chars[right_start..right_end].iter().collect();
+        let turned = format!("{right}{middle}{left}");
+        let landing = left_start + right.chars().count() + middle.chars().count();
+        buffer.cut(left_start, right_end);
+        buffer.set_caret(left_start);
+        buffer.insert(&turned);
+        buffer.set_caret(landing);
+        Outcome::Handled
+    }
+
+    /// The rectangle prompt being typed, for a host that draws it.
+    pub fn rect_input(&self) -> Option<String> {
+        self.rectangle
+            .as_ref()
+            .map(|rect| format!("{}{}", rect.prompt, rect.text))
     }
 
     /// `C-x C-t`: this line trades places with the one above. The break that
@@ -1230,6 +1394,14 @@ impl Emacs {
     /// four, and a digit either starts the number or adds to it.
     fn argument(&mut self, key: Key) -> Option<Outcome> {
         match key.code {
+            Code::Char('-') if key.alt && !key.ctrl => {
+                self.negative = true;
+                if self.argument.is_none() {
+                    self.argument = Some(1);
+                }
+                self.digits = false;
+                Some(Outcome::Handled)
+            }
             Code::Char('u') if key.ctrl && !key.alt => {
                 self.argument = Some(self.argument.map_or(4, |value| value * 4));
                 self.digits = false;
@@ -1261,6 +1433,7 @@ impl Emacs {
     /// `C-s` and `C-r`: start an incremental search. The caret where the
     /// query began is kept, so `C-g` can bring the hand back to it.
     fn begin_query(&mut self, backward: bool, buffer: &mut Buffer) -> Outcome {
+        self.search_folded = false;
         self.query = Some(Query::new(
             if backward {
                 "I-search backward: "
@@ -1278,6 +1451,7 @@ impl Emacs {
     /// is entered with the same `\v` prefix a typed search uses, so the prompt
     /// and the match engine agree on one spelling.
     fn begin_regex_query(&mut self, backward: bool, buffer: &mut Buffer) -> Outcome {
+        self.search_folded = false;
         let mut query = Query::new(
             if backward {
                 "Regexp I-search backward: "
@@ -1297,6 +1471,7 @@ impl Emacs {
     /// `C-M-%`: regexp query-replace, the same two halves as `M-%` with the
     /// lite dialect already switched on.
     fn begin_regex_replace(&mut self, buffer: &mut Buffer) -> Outcome {
+        self.search_folded = false;
         let mut query = Query::new_replace("Query replace regexp: ", false);
         query.push('\\');
         query.push('v');
@@ -1305,6 +1480,7 @@ impl Emacs {
         self.in_replacement = false;
         self.replacing = false;
         self.replace_spans.clear();
+        self.replace_words.clear();
         Outcome::Handled
     }
 
@@ -1391,11 +1567,13 @@ impl Emacs {
     /// `M-%`: replace matches one at a time. The two halves are typed like a
     /// search with `/` between them; then each match is answered for.
     fn begin_replace(&mut self, buffer: &mut Buffer) -> Outcome {
+        self.search_folded = false;
         self.query = Some(Query::new_replace("Query replace: ", false));
         self.query_origin = buffer.caret();
         self.in_replacement = false;
         self.replacing = false;
         self.replace_spans.clear();
+        self.replace_words.clear();
         Outcome::Handled
     }
 
@@ -1445,15 +1623,21 @@ impl Emacs {
         let Some(query) = self.query.as_ref() else {
             return Outcome::Ignored;
         };
-        let needle = Needle::of(query.text());
-        if matches!(&needle, Needle::Literal(empty) if empty.is_empty()) {
+        if query.text().is_empty() {
             return self.finish_replace(buffer);
         }
+        let needle = Needle::of_with(query.text(), self.search_folded);
+        let replacement = query.replacement().unwrap_or("").to_string();
         let chars: Vec<char> = buffer.text().chars().collect();
-        self.replace_spans = needle.find_all(&chars);
-        if self.replace_spans.is_empty() {
+        let matches = needle.find_matches(&chars);
+        if matches.is_empty() {
             return self.finish_replace(buffer);
         }
+        self.replace_spans = matches.iter().map(PatternMatch::range).collect();
+        self.replace_words = matches
+            .iter()
+            .map(|found| expand_replacement(&replacement, &chars, found, ReplacementStyle::Emacs))
+            .collect();
         self.replacing = true;
         let (from, to) = self.replace_spans[0];
         buffer.set_caret(from);
@@ -1481,24 +1665,27 @@ impl Emacs {
         let Some((from, to)) = self.replace_spans.first().copied() else {
             return self.finish_replace(buffer);
         };
-        let replacement = self
-            .query
-            .as_ref()
-            .and_then(Query::replacement)
-            .unwrap_or("")
-            .to_string();
         if answer == '!' {
-            let mut all = vec![(from, to)];
-            all.extend(self.replace_spans.iter().skip(1).copied());
+            let all: Vec<((usize, usize), String)> = self
+                .replace_spans
+                .iter()
+                .copied()
+                .zip(self.replace_words.iter().cloned())
+                .collect();
             // Back to front: an earlier write cannot move a later range.
-            for (start, end) in all.into_iter().rev() {
+            for ((start, end), word) in all.into_iter().rev() {
                 buffer.cut(start, end);
                 buffer.set_caret(start);
-                buffer.insert(&replacement);
+                buffer.insert(&word);
             }
             return self.finish_replace(buffer);
         }
         self.replace_spans.remove(0);
+        let replacement = if self.replace_words.is_empty() {
+            String::new()
+        } else {
+            self.replace_words.remove(0)
+        };
         let mut shift = 0isize;
         if answer == 'y' {
             buffer.cut(from, to);
@@ -1526,6 +1713,7 @@ impl Emacs {
         self.replacing = false;
         self.in_replacement = false;
         self.replace_spans.clear();
+        self.replace_words.clear();
         buffer.set_caret(self.query_origin);
         buffer.clear_mark();
         Outcome::Handled
@@ -1555,6 +1743,33 @@ impl Emacs {
             }
         }
         match key.code {
+            Code::Char('r') if key.alt && !key.ctrl => {
+                let query = self.query.as_mut().expect("a query is live");
+                let text = query.text().to_string();
+                let changed = match text.strip_prefix("\\v") {
+                    Some(rest) => rest.to_string(),
+                    None => format!("\\v{text}"),
+                };
+                for _ in 0..text.chars().count() {
+                    query.pop();
+                }
+                for c in changed.chars() {
+                    query.push(c);
+                }
+                let regexp = query.text().starts_with("\\v");
+                let backward = query.backward();
+                query.set_prompt(match (regexp, backward) {
+                    (true, true) => "Regexp I-search backward: ",
+                    (true, false) => "Regexp I-search: ",
+                    (false, true) => "I-search backward: ",
+                    (false, false) => "I-search: ",
+                });
+                return self.search_query(buffer);
+            }
+            Code::Char('c') if key.alt && !key.ctrl => {
+                self.search_folded = !self.search_folded;
+                return self.search_query(buffer);
+            }
             Code::Enter => {
                 if let Some(query) = self.query.take() {
                     if !query.text().is_empty() && self.history.last() != Some(&query) {
@@ -1656,7 +1871,7 @@ impl Emacs {
             return Outcome::Handled;
         }
         let chars: Vec<char> = buffer.text().chars().collect();
-        let needle = Needle::of(query.text());
+        let needle = Needle::of_with(query.text(), self.search_folded);
         let Some((from, to)) = needle.find(&chars, self.query_origin, query.backward()) else {
             buffer.clear_mark();
             return Outcome::Handled;
@@ -1681,7 +1896,7 @@ impl Emacs {
             return Outcome::Handled;
         }
         let chars: Vec<char> = buffer.text().chars().collect();
-        let needle = Needle::of(query.text());
+        let needle = Needle::of_with(query.text(), self.search_folded);
         let caret = buffer.caret();
         let from = if backward { caret } else { caret + 1 };
         let Some((start, to)) = needle.find(&chars, from, backward) else {
@@ -1738,9 +1953,29 @@ impl Emacs {
     /// kill for the other direction: `C-0 C-k` takes the words back to the
     /// start of the line, which is where the old `C-u` binding went.
     fn run(&mut self, command: Command, buffer: &mut Buffer) -> Outcome {
+        let negative = std::mem::take(&mut self.negative);
         let argument = self.argument.take();
         let times = argument.unwrap_or(1);
         self.digits = false;
+        let command = if negative {
+            match command {
+                Command::Left => Command::Right,
+                Command::Right => Command::Left,
+                Command::Up => Command::Down,
+                Command::Down => Command::Up,
+                Command::WordLeft => Command::WordRight,
+                Command::WordRight => Command::WordLeft,
+                Command::LineStart => Command::LineEnd,
+                Command::LineEnd => Command::LineStart,
+                Command::Start => Command::End,
+                Command::End => Command::Start,
+                Command::KillWordForward => Command::KillWordBackward,
+                Command::KillWordBackward => Command::KillWordForward,
+                other => other,
+            }
+        } else {
+            command
+        };
         // `M-<` and `M->` are the two motions where emacs reads a number as a
         // fraction of the draft rather than a repeat count: N puts the caret
         // N/10 of the way from that end. A bare `C-u` is four, so `C-u M->`
