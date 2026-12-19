@@ -284,7 +284,7 @@ impl Emacs {
                 return cache.matches.clone();
             }
         }
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let matches = Needle::of_with(text, folded).find_all(&chars);
         *self.match_cache.borrow_mut() = MatchCache {
             revision: Some(revision),
@@ -503,7 +503,7 @@ impl Emacs {
                 return self.expression(c, buffer);
             }
             if let Code::Char(c @ ('u' | 'd')) = key.code {
-                let chars: Vec<char> = buffer.text().chars().collect();
+                let chars = buffer.chars_snapshot();
                 let at = buffer.caret();
                 let to = if c == 'u' {
                     up_sexp(&chars, at)
@@ -617,7 +617,7 @@ impl Emacs {
         let outcome = match key.code {
             Code::Char('m') if !key.shift => {
                 self.count();
-                let chars: Vec<char> = buffer.text().chars().collect();
+                let chars = buffer.chars_snapshot();
                 let mut at = buffer.caret();
                 while at > 0 && chars[at - 1] != '\n' {
                     at -= 1;
@@ -699,7 +699,7 @@ impl Emacs {
         if which != 'k' {
             self.killing = false;
         }
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let from = if which == ' ' {
             buffer.mark().unwrap_or(buffer.caret())
         } else {
@@ -746,7 +746,7 @@ impl Emacs {
     /// word there. Another `M-@` walks one more word without moving the
     /// mark, which is how a hand takes several words at once.
     fn mark_word(&mut self, buffer: &mut Buffer) -> Outcome {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let caret = buffer.caret();
         let mut end = caret;
         for _ in 0..self.count() {
@@ -776,7 +776,7 @@ impl Emacs {
     /// `M-h`: mark the paragraph the caret sits in, from its first line to
     /// the break past its last, the same span `M-q` folds.
     fn mark_paragraph(&mut self, buffer: &mut Buffer) -> Outcome {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let (from, to) = paragraph_span(&chars, buffer.caret());
         if from == to {
             return Outcome::Ignored;
@@ -790,7 +790,7 @@ impl Emacs {
     /// ahead. With no pair in the draft it marks a word instead, so the key
     /// always does the closest thing this editor has to an expression.
     fn mark_sexp(&mut self, buffer: &mut Buffer) -> Outcome {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let Some((from, to)) = sexp_span(&chars, buffer.caret()) else {
             return self.mark_word(buffer);
         };
@@ -811,7 +811,7 @@ impl Emacs {
     /// repeats the word form, as emacs's argument does.
     fn case(&mut self, which: char, buffer: &mut Buffer) -> Outcome {
         if let Some((from, to)) = buffer.selection() {
-            let chars: Vec<char> = buffer.text().chars().collect();
+            let chars = buffer.chars_snapshot();
             let turned = turn_case(&chars[from..to].iter().collect::<String>(), which);
             let end = from + turned.chars().count();
             buffer.cut(from, to);
@@ -823,7 +823,7 @@ impl Emacs {
         let times = self.take_times();
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
-            let chars: Vec<char> = buffer.text().chars().collect();
+            let chars = buffer.chars_snapshot();
             let mut from = buffer.caret();
             while from < chars.len() && !is_word(chars[from]) {
                 from += 1;
@@ -852,7 +852,7 @@ impl Emacs {
         let signed = self.take_signed();
         let times = signed.unsigned_abs().max(1);
         self.yanked = None;
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let from = buffer.caret();
         if signed < 0 {
             let mut to = from;
@@ -911,7 +911,7 @@ impl Emacs {
         };
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
-            let chars: Vec<char> = buffer.text().chars().collect();
+            let chars = buffer.chars_snapshot();
             let at = buffer.caret();
             let to = if which == 'a' {
                 sentence_start(&chars, at)
@@ -938,7 +938,7 @@ impl Emacs {
         };
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
-            let chars: Vec<char> = buffer.text().chars().collect();
+            let chars = buffer.chars_snapshot();
             let at = buffer.caret();
             let to = if which == '{' {
                 paragraph_backward(&chars, at)
@@ -958,7 +958,7 @@ impl Emacs {
     /// touched, so a line break is never joined. With no space to act on the
     /// command does nothing.
     fn join_space(&mut self, buffer: &mut Buffer, replacement: &str) -> Outcome {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let caret = buffer.caret().min(chars.len());
         let is_blank = |c: char| c == ' ' || c == '\t';
         let mut from = caret;
@@ -988,7 +988,7 @@ impl Emacs {
         let mut caret = buffer.caret();
         let mut outcome = Outcome::Ignored;
         for step in 0..times {
-            let chars: Vec<char> = buffer.text().chars().collect();
+            let chars = buffer.chars_snapshot();
             if chars.is_empty() {
                 break;
             }
@@ -1016,7 +1016,7 @@ impl Emacs {
             // run to the first non-blank line beyond.
             if step + 1 < times {
                 // Walk past this paragraph to the next non-blank character.
-                let chars: Vec<char> = buffer.text().chars().collect();
+                let chars = buffer.chars_snapshot();
                 caret = (from + filled.chars().count()).min(chars.len());
                 while caret < chars.len() && chars[caret] != '\n' {
                     caret += 1;
@@ -1051,7 +1051,7 @@ impl Emacs {
     }
 
     fn transpose_words_once(&mut self, buffer: &mut Buffer) -> bool {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let mut from = buffer.caret();
         while from < chars.len() && !is_word(chars[from]) {
             from += 1;
@@ -1089,7 +1089,7 @@ impl Emacs {
     /// line above and this one are one line again.
     fn join_up(&mut self, buffer: &mut Buffer) -> Outcome {
         let caret = buffer.caret();
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let mut start = caret;
         while start > 0 && (chars[start - 1] == ' ' || chars[start - 1] == '\t') {
             start -= 1;
@@ -1178,7 +1178,7 @@ impl Emacs {
     /// `C-x C-o`: collapse the blank lines around the caret. On a blank line
     /// the whole blank run goes; on a text line the blank run just below it.
     fn delete_blank_lines(&mut self, buffer: &mut Buffer) -> Outcome {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         if chars.is_empty() {
             return Outcome::Ignored;
         }
@@ -1279,7 +1279,7 @@ impl Emacs {
         let Some((first_line, last_line, first_col, last_col)) = rectangle_geometry(buffer) else {
             return Outcome::Ignored;
         };
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let mut rows = Vec::new();
         for line in (first_line..=last_line).rev() {
             let Some((start, end)) = line_bounds(&chars, line) else {
@@ -1311,7 +1311,7 @@ impl Emacs {
             return Outcome::Ignored;
         };
         let rows: Vec<&str> = words.split('\n').collect();
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let (first_line, first_col) = line_column(&chars, buffer.caret());
         // Work on the line starts from the original draft: writing a row only
         // lengthens its own line, so the other rows' starts stay put.
@@ -1346,7 +1346,7 @@ impl Emacs {
         let Some((first_line, last_line, first_col, _)) = rectangle_geometry(buffer) else {
             return Outcome::Ignored;
         };
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let mut positions = Vec::new();
         for line in (first_line..=last_line).rev() {
             let Some((start, end)) = line_bounds(&chars, line) else {
@@ -1437,7 +1437,7 @@ impl Emacs {
         let Some((first_line, last_line, first_col, last_col)) = rectangle_geometry(buffer) else {
             return Outcome::Ignored;
         };
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let width = last_col + 1 - first_col;
         let blanks = " ".repeat(width);
         let mut targets = Vec::new();
@@ -1466,7 +1466,7 @@ impl Emacs {
         let Some((from, to)) = buffer.selection() else {
             return Outcome::Ignored;
         };
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let words: String = chars[from..to].iter().collect();
         self.registers.insert(name, words);
         Outcome::Handled
@@ -1489,7 +1489,7 @@ impl Emacs {
 
     /// `C-M-t`: trade the expression before the caret with the one after it.
     fn transpose_sexps(&mut self, buffer: &mut Buffer) -> Outcome {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let caret = buffer.caret();
         let mut left_end = caret;
         while left_end > 0 && chars[left_end - 1].is_whitespace() {
@@ -1578,7 +1578,7 @@ impl Emacs {
             return Outcome::Ignored;
         }
         let (previous_from, _) = buffer.line_range(from - 1);
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let content_end = if to > from && chars.get(to - 1) == Some(&'\n') {
             to - 1
         } else {
@@ -1745,7 +1745,7 @@ impl Emacs {
     /// Put the caret on the first character of a line, counted from one.
     /// A number past the end is no move, the same as an empty or bad number.
     fn goto_line(&mut self, line: usize, buffer: &mut Buffer) -> Outcome {
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let target = line.saturating_sub(1);
         let mut seen = 0;
         let mut start = 0;
@@ -1864,7 +1864,7 @@ impl Emacs {
         }
         let needle = Needle::of_with(query.text(), self.search_folded);
         let replacement = query.replacement().unwrap_or("").to_string();
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let matches = needle.find_matches(&chars);
         if matches.is_empty() {
             return self.finish_replace(buffer);
@@ -2040,7 +2040,7 @@ impl Emacs {
             Code::Char('w') if key.ctrl && !key.alt => {
                 // The word after the match joins the query, so a search can
                 // grow from `two` to `twothree` without leaving the minibuffer.
-                let chars: Vec<char> = buffer.text().chars().collect();
+                let chars = buffer.chars_snapshot();
                 let word = |c: char| c.is_alphanumeric() || c == '_';
                 let mut at = buffer.mark().unwrap_or(buffer.caret()).min(chars.len());
                 while at < chars.len() && word(chars[at]) {
@@ -2110,7 +2110,7 @@ impl Emacs {
             buffer.clear_mark();
             return Outcome::Handled;
         }
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let needle = Needle::of_with(query.text(), self.search_folded);
         let Some((from, to)) = needle.find(&chars, self.query_origin, query.backward()) else {
             buffer.clear_mark();
@@ -2135,7 +2135,7 @@ impl Emacs {
         if query.is_empty() {
             return Outcome::Handled;
         }
-        let chars: Vec<char> = buffer.text().chars().collect();
+        let chars = buffer.chars_snapshot();
         let needle = Needle::of_with(query.text(), self.search_folded);
         let caret = buffer.caret();
         let from = if backward { caret } else { caret + 1 };

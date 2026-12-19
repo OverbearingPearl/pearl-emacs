@@ -113,7 +113,7 @@ pub(crate) fn rectangle_geometry(buffer: &Buffer) -> Option<(usize, usize, usize
     if mark == caret {
         return None;
     }
-    let chars: Vec<char> = buffer.text().chars().collect();
+    let chars = buffer.chars_snapshot();
     let (mark_line, mark_col) = line_column(&chars, mark);
     let (caret_line, caret_col) = line_column(&chars, caret);
     Some((
