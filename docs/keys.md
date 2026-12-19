@@ -63,7 +63,7 @@ Another `M-@` extends that selection; another command ends the run. `M-h`
 marks the caret's paragraph. `C-M-@` marks the
 balanced pair under the caret (or the word when there is no pair), and a plain
 terminal cannot carry it because `C-@` folds into NUL. `C-x C-x` trades mark
-ends; `C-x C-t` trades this line with the one above. `C-x u` is another door to
+ends; `C-x C-t` trades this line with the one above (the first with the second on the first line). `C-x u` is another door to
 undo, taking a count the way `C-/` does. `C-x r` reads a rectangle: `d` deletes
 its columns, `k` kills them, `t` writes a string on every row, and `y` puts the
 last killed rectangle back.
@@ -86,7 +86,8 @@ highlight off and on. `M--` also makes `M-k` kill the previous sentence, and
 
 `M--` makes the numeric argument negative, turning motions and word kills
 around. In a live search `M-r` toggles the lite pattern dialect and `M-c`
-folds case. `C-x C-o` collapses the blank lines around the caret.
+folds case. `C-x C-o` collapses the blank lines around the caret, keeping one when the
+caret stands on a blank line.
 
 `C-x r m{a-z}` sets a bookmark and `C-x r b{a-z}` jumps to it; `C-x r SPC{a-z}`
 stores a point register and `C-x r j{a-z}` returns to it.

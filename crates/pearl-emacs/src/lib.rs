@@ -747,28 +747,23 @@ impl Emacs {
     /// mark, which is how a hand takes several words at once.
     fn mark_word(&mut self, buffer: &mut Buffer) -> Outcome {
         let chars = buffer.chars_snapshot();
-        let caret = buffer.caret();
-        let mut end = caret;
+        let from = if self.marking_words {
+            buffer.mark()
+        } else {
+            None
+        }
+        .unwrap_or(buffer.caret());
+        let mut end = from;
         for _ in 0..self.count() {
             if end == chars.len() {
                 break;
             }
             end = word_end(&chars, end);
         }
-        if end == caret {
+        if end == from {
             return Outcome::Ignored;
         }
-        // `set_caret` lifts a mark, so the anchor is read first and planted
-        // again after the move. A run keeps the mark from its first stroke;
-        // a fresh stroke anchors where the caret stood before it.
-        let from = if self.marking_words {
-            buffer.mark()
-        } else {
-            None
-        }
-        .unwrap_or(caret);
-        buffer.set_caret(end);
-        buffer.set_mark(from);
+        buffer.set_mark(end);
         self.marking_words = true;
         Outcome::Handled
     }
@@ -1107,7 +1102,7 @@ impl Emacs {
         buffer.cut(from, caret);
         buffer.set_caret(from);
         buffer.insert(space);
-        buffer.set_caret(from + space.chars().count());
+        buffer.set_caret(from);
         Outcome::Handled
     }
 
@@ -1223,6 +1218,9 @@ impl Emacs {
                 break;
             }
             to = (line_stop + 1).min(chars.len());
+        }
+        if on_blank {
+            to = to.saturating_sub(1);
         }
         if from >= to {
             return Outcome::Ignored;
@@ -1577,25 +1575,40 @@ impl Emacs {
     /// that moved up.
     fn transpose_lines(&mut self, buffer: &mut Buffer) -> Outcome {
         let caret = buffer.caret();
-        let (from, to) = buffer.line_range(caret);
-        if from == 0 {
-            return Outcome::Ignored;
-        }
-        let (previous_from, _) = buffer.line_range(from - 1);
         let chars = buffer.chars_snapshot();
-        let content_end = if to > from && chars.get(to - 1) == Some(&'\n') {
-            to - 1
+        let (from, to) = buffer.line_range(caret);
+        let (first_from, first_to, second_from, second_to) = if from > 0 {
+            let (previous_from, _) = buffer.line_range(from - 1);
+            (previous_from, from, from, to)
         } else {
-            to
+            if to >= chars.len() {
+                return Outcome::Ignored;
+            }
+            let (next_from, next_to) = buffer.line_range(to);
+            (0, to, next_from, next_to)
         };
-        let current: String = chars[from..content_end].iter().collect();
-        let previous: String = chars[previous_from..from - 1].iter().collect();
-        let turned = format!("{current}\n{previous}");
-        let column = caret - from;
-        buffer.cut(previous_from, content_end);
-        buffer.set_caret(previous_from);
+        let first_end = if first_to > first_from && chars.get(first_to - 1) == Some(&'\n') {
+            first_to - 1
+        } else {
+            first_to
+        };
+        let second_end = if second_to > second_from && chars.get(second_to - 1) == Some(&'\n') {
+            second_to - 1
+        } else {
+            second_to
+        };
+        let first: String = chars[first_from..first_end].iter().collect();
+        let second: String = chars[second_from..second_end].iter().collect();
+        let second_break = second_to > second_from && chars.get(second_to - 1) == Some(&'\n');
+        let turned = if second_break {
+            format!("{second}\n{first}\n")
+        } else {
+            format!("{second}\n{first}")
+        };
+        buffer.cut(first_from, second_to);
+        buffer.set_caret(first_from);
         buffer.insert(&turned);
-        buffer.set_caret(previous_from + column.min(current.chars().count()));
+        buffer.set_caret(second_to.min(buffer.len_chars()));
         Outcome::Handled
     }
 

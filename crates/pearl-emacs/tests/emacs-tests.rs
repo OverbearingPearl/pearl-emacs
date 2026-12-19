@@ -721,21 +721,21 @@ fn given_two_lines_when_control_x_control_t_arrives_then_they_trade_places() {
     assert_eq!(buffer.text(), "second\nfirst\nthird");
     assert_eq!(
         buffer.caret(),
-        2,
-        "the caret followed its line to the new row"
+        13,
+        "the caret rests after the transposed lines"
     );
 }
 
 #[rstest]
-fn given_the_first_line_when_control_x_control_t_arrives_then_nothing_changes() {
+fn given_the_first_line_when_control_x_control_t_arrives_then_it_trades_with_the_second() {
     let mut emacs = Emacs::new();
-    let mut buffer = Buffer::new("first\nsecond");
+    let mut buffer = Buffer::new("first\nsecond\n");
     buffer.set_caret(2);
     for key in [Key::ch('x').ctrl(), Key::ch('t').ctrl()] {
         press(&mut emacs, &mut buffer, key);
     }
-    assert_eq!(buffer.text(), "first\nsecond");
-    assert_eq!(buffer.caret(), 2);
+    assert_eq!(buffer.text(), "second\nfirst\n");
+    assert_eq!(buffer.caret(), 13);
 }
 
 #[rstest]
@@ -1793,8 +1793,12 @@ fn given_words_when_meta_at_arrives_then_the_first_word_is_marked() {
         press(&mut emacs, &mut buffer, Key::ch('@').alt()),
         Outcome::Handled
     );
-    assert_eq!(buffer.mark(), Some(0), "mark-word did not plant a mark");
-    assert_eq!(buffer.caret(), 3, "the caret did not reach the word's end");
+    assert_eq!(
+        buffer.mark(),
+        Some(3),
+        "mark-word did not mark the word's end"
+    );
+    assert_eq!(buffer.caret(), 0, "mark-word moved the caret");
     assert_eq!(buffer.selection(), Some((0, 3)));
 }
 
@@ -1805,12 +1809,12 @@ fn given_a_marked_word_when_meta_at_arrives_again_then_the_mark_extends() {
     buffer.set_caret(0);
     press(&mut emacs, &mut buffer, Key::ch('@').alt());
     press(&mut emacs, &mut buffer, Key::ch('@').alt());
-    assert_eq!(buffer.mark(), Some(0), "a second mark-word moved the mark");
     assert_eq!(
-        buffer.caret(),
-        7,
-        "the caret did not extend to the next word"
+        buffer.mark(),
+        Some(7),
+        "a second mark-word did not extend the mark"
     );
+    assert_eq!(buffer.caret(), 0, "the caret moved while marking words");
     assert_eq!(buffer.selection(), Some((0, 7)));
 }
 
@@ -1822,8 +1826,12 @@ fn given_text_after_a_marked_word_when_a_motion_arrives_then_another_meta_at_sta
     press(&mut emacs, &mut buffer, Key::ch('@').alt());
     press(&mut emacs, &mut buffer, Key::ch('f').ctrl());
     press(&mut emacs, &mut buffer, Key::ch('@').alt());
-    assert_eq!(buffer.mark(), Some(4), "the old mark-word run did not end");
-    assert_eq!(buffer.caret(), 7);
+    assert_eq!(
+        buffer.mark(),
+        Some(3),
+        "the new mark-word did not start at the caret"
+    );
+    assert_eq!(buffer.caret(), 1);
 }
 
 #[rstest]
@@ -2596,7 +2604,7 @@ fn given_blank_lines_around_the_caret_when_control_x_control_o_arrives_then_they
     buffer.set_caret(4);
     press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
     press(&mut emacs, &mut buffer, Key::ch('o'));
-    assert_eq!(buffer.text(), "one\ntwo");
+    assert_eq!(buffer.text(), "one\n\ntwo");
     let mut next = Emacs::new();
     let mut other = Buffer::new("one\ntwo\n\nthree");
     other.set_caret(5);
