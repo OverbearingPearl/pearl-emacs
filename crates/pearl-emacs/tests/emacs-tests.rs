@@ -2484,3 +2484,60 @@ fn given_a_regexp_replace_with_groups_when_answered_then_the_capture_is_written(
     press(&mut emacs, &mut buffer, Key::ch('!'));
     assert_eq!(buffer.text(), "a[1] b[22]");
 }
+
+#[rstest]
+fn given_a_confirmed_search_when_meta_g_h_toggles_then_the_highlight_follows() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one two one");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('s').ctrl());
+    keys(&mut emacs, &mut buffer, "one");
+    press(&mut emacs, &mut buffer, Key::enter());
+    assert_eq!(emacs.search_matches(&buffer), vec![(0, 3), (8, 11)]);
+    press(&mut emacs, &mut buffer, Key::ch('g').alt());
+    press(&mut emacs, &mut buffer, Key::ch('h'));
+    assert!(emacs.search_matches(&buffer).is_empty());
+    press(&mut emacs, &mut buffer, Key::ch('g').alt());
+    press(&mut emacs, &mut buffer, Key::ch('h'));
+    assert_eq!(emacs.search_matches(&buffer), vec![(0, 3), (8, 11)]);
+}
+
+#[rstest]
+fn given_a_replace_prompt_when_meta_r_arrives_then_the_pattern_dialect_is_on() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("a12b");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('%').alt());
+    keys(&mut emacs, &mut buffer, r"\d+");
+    assert_eq!(buffer.selection(), None);
+    press(&mut emacs, &mut buffer, Key::ch('r').alt());
+    let query = emacs.query().expect("replace is live");
+    assert_eq!(query.prompt(), "Query replace regexp: ");
+    assert!(query.text().starts_with("\\v"));
+    assert_eq!(buffer.selection(), Some((1, 3)));
+}
+
+#[rstest]
+fn given_a_negative_count_when_meta_k_arrives_then_the_previous_sentence_is_killed() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("One. Two. Three.");
+    buffer.set_caret(16);
+    press(&mut emacs, &mut buffer, Key::ch('-').alt());
+    press(&mut emacs, &mut buffer, Key::ch('k').alt());
+    assert_eq!(buffer.text(), "One. Two. ");
+}
+
+#[rstest]
+fn given_the_help_when_it_is_read_in_chinese_then_every_row_has_a_translation() {
+    let en = pearl_emacs::help();
+    let zh = pearl_emacs::help_zh();
+    assert_eq!(en.len(), zh.len());
+    for ((en_key, _), (zh_key, zh_text)) in en.iter().zip(zh.iter()) {
+        assert_eq!(en_key, zh_key);
+        assert!(
+            zh_text
+                .chars()
+                .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+        );
+    }
+}

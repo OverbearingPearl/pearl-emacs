@@ -54,7 +54,7 @@ mod keymap;
 mod kill_ring;
 mod text;
 
-pub use keymap::{help, map, unreachable};
+pub use keymap::{help, help_zh, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
     across_sexps, down_sexp, fills_ring, is_argument_key, is_kill, is_word, line_bounds,
@@ -119,6 +119,10 @@ pub struct Emacs {
     digits: bool,
     /// Whether a live search folds case, toggled by `M-c` in the query.
     search_folded: bool,
+    /// Whether the last confirmed search keeps its matches highlighted.
+    highlight: bool,
+    /// Whether the last confirmed search folded case.
+    last_folded: bool,
     /// Character registers for `C-x r s` and `C-x r i`.
     registers: BTreeMap<char, String>,
     /// The keys of the last command that wrote to the buffer, which `C-x z`
@@ -179,6 +183,8 @@ impl Default for Emacs {
             negative: false,
             digits: false,
             search_folded: false,
+            highlight: true,
+            last_folded: false,
             registers: BTreeMap::new(),
             last_command: Vec::new(),
             change: Vec::new(),
@@ -248,6 +254,28 @@ impl Emacs {
     /// The query being typed, for a host that wants to draw its prompt.
     pub fn query(&self) -> Option<&Query> {
         self.query.as_ref()
+    }
+
+    /// The matches the host should paint: the live query while one is being
+    /// typed, or the last confirmed search while highlighting is on.
+    pub fn search_matches(&self, buffer: &Buffer) -> Vec<(usize, usize)> {
+        let chars: Vec<char> = buffer.text().chars().collect();
+        if let Some(query) = &self.query {
+            if query.is_empty() {
+                return Vec::new();
+            }
+            return Needle::of_with(query.text(), self.search_folded).find_all(&chars);
+        }
+        if !self.highlight {
+            return Vec::new();
+        }
+        let Some(query) = self.history.last() else {
+            return Vec::new();
+        };
+        if query.is_empty() {
+            return Vec::new();
+        }
+        Needle::of_with(query.text(), self.last_folded).find_all(&chars)
     }
 
     /// Every match of the live query in the draft, as character ranges. A host
@@ -406,6 +434,9 @@ impl Emacs {
                 'g' => {
                     if key.code == Code::Char('g') && !key.ctrl {
                         self.begin_goto(buffer)
+                    } else if key.code == Code::Char('h') && !key.ctrl {
+                        self.highlight = !self.highlight;
+                        Outcome::Handled
                     } else {
                         Outcome::Ignored
                     }
@@ -777,11 +808,30 @@ impl Emacs {
     /// `M-k` takes the same stretch a counted `M-e` would cross, in one
     /// cut so a single undo restores all the sentences.
     fn kill_sentence(&mut self, buffer: &mut Buffer) -> Outcome {
-        let times = self.take_times();
-        self.digits = false;
+        let signed = self.take_signed();
+        let times = signed.unsigned_abs().max(1);
         self.yanked = None;
         let chars: Vec<char> = buffer.text().chars().collect();
         let from = buffer.caret();
+        if signed < 0 {
+            let mut to = from;
+            for _ in 0..times {
+                if to == 0 {
+                    break;
+                }
+                to = sentence_start(&chars, to);
+                if to == 0 {
+                    break;
+                }
+            }
+            if to == from {
+                return self.missed_kill();
+            }
+            let taken = buffer.cut(to, from);
+            self.ring.record(taken, self.killing, true);
+            self.killing = true;
+            return Outcome::Handled;
+        }
         let mut to = from;
         for _ in 0..times {
             if to == chars.len() {
@@ -1584,6 +1634,36 @@ impl Emacs {
         if self.replacing {
             return self.answer_replace(key, buffer);
         }
+        if key.alt && !key.ctrl && !self.in_replacement {
+            match key.code {
+                Code::Char('r') => {
+                    let query = self.query.as_mut().expect("a query is live");
+                    let text = query.text().to_string();
+                    let changed = match text.strip_prefix("\\v") {
+                        Some(rest) => rest.to_string(),
+                        None => format!("\\v{text}"),
+                    };
+                    for _ in 0..text.chars().count() {
+                        query.pop();
+                    }
+                    for c in changed.chars() {
+                        query.push(c);
+                    }
+                    let regexp = query.text().starts_with("\\v");
+                    query.set_prompt(if regexp {
+                        "Query replace regexp: "
+                    } else {
+                        "Query replace: "
+                    });
+                    return self.search_query(buffer);
+                }
+                Code::Char('c') => {
+                    self.search_folded = !self.search_folded;
+                    return self.search_query(buffer);
+                }
+                _ => {}
+            }
+        }
         match key.code {
             Code::Char('/') if !key.ctrl && !key.alt && !self.in_replacement => {
                 self.in_replacement = true;
@@ -1772,10 +1852,14 @@ impl Emacs {
             }
             Code::Enter => {
                 if let Some(query) = self.query.take() {
-                    if !query.text().is_empty() && self.history.last() != Some(&query) {
-                        self.history.push(query);
-                        if self.history.len() > QUERY_LIMIT {
-                            self.history.remove(0);
+                    if !query.text().is_empty() {
+                        self.highlight = true;
+                        self.last_folded = self.search_folded;
+                        if self.history.last() != Some(&query) {
+                            self.history.push(query);
+                            if self.history.len() > QUERY_LIMIT {
+                                self.history.remove(0);
+                            }
                         }
                     }
                 }

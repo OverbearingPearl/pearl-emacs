@@ -80,6 +80,10 @@ paste. Where the terminal distinguishes Shift, `C-S-c`, `C-S-x` and `C-S-v`
 copy, cut and paste. Plain `C-x` stays a prefix even with a selection. A host
 can bind it to `Command::KillSelection` instead, giving up the prefix.
 
+A confirmed search keeps its matches highlighted; `M-g h` turns the
+highlight off and on. `M--` also makes `M-k` kill the previous sentence, and
+`M-r` / `M-c` work in the `M-%` search half as well as in `C-s` / `C-r`.
+
 `M--` makes the numeric argument negative, turning motions and word kills
 around. In a live search `M-r` toggles the lite pattern dialect and `M-c`
 folds case. `C-M-u` and `C-M-d` move out of and into a list, and `C-M-t`
