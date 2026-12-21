@@ -191,10 +191,9 @@ elif [ -n "$have_hooks" ] && [ "$force" = 0 ]; then
 else
   config_staged=$(mktemp "${TMPDIR:-/tmp}/pre-commit-config.XXXXXX")
   cat > "$config_staged" <<'YAML'
-# Local hooks only: the message is checked before it exists, lint before a
-# commit, tests before a push. The message shape is ci/check-commit-message.sh
-# and is not configurable; this file is the project's now, so drop that hook or
-# point it at your own script if your rules differ.
+# Local hooks only: lint before a commit, tests before a push. The commit
+# message is the author's own business and is not checked here; a project
+# that wants a message rule points its own hook at its own script.
 minimum_pre_commit_version: '3.0.0'
 fail_fast: true
 repos:
@@ -208,12 +207,6 @@ repos:
         always_run: true
         pass_filenames: false
         require_serial: true
-
-      - id: commit-message
-        name: commit message shape
-        entry: ci/check-commit-message.sh
-        language: system
-        stages: [commit-msg]
 
       # A commit may be rough; a push should be clean.
       - id: tests

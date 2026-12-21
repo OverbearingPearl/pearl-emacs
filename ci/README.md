@@ -3,7 +3,7 @@
 A check suite for Rust workspaces, shared between projects as a git subtree.
 It is the Rust sibling of [ci-elisp](https://github.com/OverbearingPearl/ci-elisp):
 the same ownership model, the same generated check table, the same
-report-versus-gate contract, the same commit-message rules. What changes is
+report-versus-gate contract. What changes is
 the tooling underneath — `cargo`, `clippy`, `rustfmt`, `cargo-deny`,
 `cargo-audit`, `cargo-llvm-cov`, criterion — and a small Rust helper,
 `ci-tools`, that does the parsing the shell should not.
@@ -197,13 +197,11 @@ what each check wants.
 
 ## Commit messages
 
-Two halves. The shape is mechanical and checked by `check-commit-message.sh`:
-a capital imperative subject, no `feat:`-style prefix, no trailing period, 60
-columns soft and 80 hard, body lines within 80, no forbidden line-openers, no
-emoji. The prose is the project's, in `.pi/ai-git-commit.json`: narrative,
-first person where natural, explain the why and the trade-offs, no marketing
-words, no AI attribution. The default prose rules are Linus Torvalds' uEmacs
-style.
+The gate does not check commit messages: their style and content belong to the
+project and to whatever external tooling the human points at them, not to a
+hook that refuses a commit. There is no commit-message check in `ci`, and
+`bootstrap.sh` installs none. A project that wants one keeps it in its own
+hooks.
 
 ## Layout
 
@@ -218,7 +216,6 @@ run-coverage.sh         coverage report
 run-size.sh             size report
 build-dist.sh           release artifacts
 check-version-tag.sh    tag agrees with the crate version
-check-commit-message.sh the mechanical commit rules
 config-export.sh        resolved config as CI_* variables
 deps.sh                 install the external cargo tools, build ci-tools
 config.toml             generic default policy
