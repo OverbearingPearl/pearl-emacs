@@ -33,8 +33,6 @@ What it writes, and what to do with each:
   config/ci.toml            the layers, class profiles and budgets this
                             project claims; every knob of ci/config.toml can
                             be overridden there too
-  .pi/ai-git-commit.json    the prose half of the message rules -- why the
-                            change was made -- which no script reads
   .gitignore                target/, dist/ and CI logs; written only when the
                             project has none
   .gitattributes            line-feed everywhere, so a Windows checkout checks
@@ -145,7 +143,6 @@ cd "$root"
 
 write "Makefile" "$here/templates/Makefile"
 write "config/ci.toml" "$here/templates/ci.toml"
-write ".pi/ai-git-commit.json" "$here/templates/ai-git-commit.json"
 
 if [ -e .gitignore ]; then
   echo "kept .gitignore (exists; bootstrap only writes one when absent)"
@@ -312,12 +309,7 @@ What you can change from here:
                     the Makefile itself is replaced by a pull, so nothing of
                     yours belongs in it
   .github/          add jobs; a pull never touches it
-  .pi/ai-git-commit.json
-                    the prose half of the message rules: why the change was
-                    made, which the hook cannot check.  Rewrite it when this
-                    project's messages follow other rules, and edit the hook
-                    config to match
 
-Then keep working: the hooks run lint before a commit, the message checker
-before a commit is created, and the tests before a push.
+Then keep working: the hooks check the message shape and run lint before a
+commit, and the tests before a push.
 NEXT
