@@ -16,14 +16,16 @@ runs `ci/bootstrap.sh` once. After that:
 - **`ci/` is shared.** A `git subtree pull` replaces it wholesale. Nothing of
   the project's lives in it.
 - **Everything bootstrap writes is the project's.** The `Makefile`,
-  `config/ci.toml`, `.gitignore`, `.pi/ai-git-commit.json`, `.github/` and the
+  `config/ci.toml`, `.gitignore`, `.github/` and the
   hook config are written once and never overwritten by a pull. `--force`
   replaces only the hook config and `.github/`, and refuses to touch a file
   with uncommitted changes.
 
 So a project keeps its own targets in `config/targets.mk` (which the template
-`Makefile` includes), its own policy in `config/ci.toml` (deep-merged over
-`ci/config.toml`), and its own prose commit rules in `.pi/ai-git-commit.json`.
+`Makefile` includes) and its own policy in `config/ci.toml` (deep-merged over
+`ci/config.toml`). The mechanical message shape is checked by
+`ci/check-commit-message.sh`, and the prose prompt is fixed in
+`ci/commit-message-prompt.md`.
 A pull can bring new checks and new templates; it cannot take any of that away.
 
 ## Quick start
@@ -54,10 +56,11 @@ ci/bootstrap.sh             # reports template drift; replaces nothing it owns
 | `make coverage` | `cargo llvm-cov` summary | no |
 | `make dist` | build release binaries / package crates into `dist/` | no |
 | `make release-check` | the git tag must match the declared crate version | yes |
-| `make hooks` | install the pre-commit, commit-msg and pre-push hooks | — |
+| `make hooks` | install the commit-msg, pre-commit and pre-push hooks | — |
 
-`lint` and `test` are the gates a commit and a push must pass. `perf-check` is
-the strict form, run nightly where a stray red mark costs nobody a merge.
+`commit-msg`, `lint` and `test` are the gates a commit and a push must pass.
+`perf-check` is the strict form, run nightly where a stray red mark costs
+nobody a merge.
 
 ### What stays in the project
 
@@ -70,7 +73,6 @@ The suite is the mechanism; the facts about a project are the project's, and
   `17-project-neutral` exists to keep such facts out of `ci/`.
 - **`config/targets.mk`** holds targets of your own; the `Makefile` is
   replaced by a pull, so nothing of yours belongs in it.
-- **`.pi/ai-git-commit.json`** is the prose half of the message rules.
 
 Everything that is a mechanism belongs in the suite instead: the workflow
 shape, the test matrix, the release job, the hooks. If a project finds itself
@@ -157,7 +159,7 @@ There is no committed list. The table is generated from the files in
 ```sh
 ci/run-checks.sh --list        # the check table and the class profiles
 ci/run-checks.sh --files       # discovered files, by class
-ci/run-checks.sh --explain crates/pearl-queue/src/lib.rs
+ci/run-checks.sh --explain crates/app-core/src/lib.rs
 ```
 
 Each check is an executable that answers `--meta` (name, scope, classes,
@@ -197,11 +199,17 @@ what each check wants.
 
 ## Commit messages
 
-The gate does not check commit messages: their style and content belong to the
-project and to whatever external tooling the human points at them, not to a
-hook that refuses a commit. There is no commit-message check in `ci`, and
-`bootstrap.sh` installs none. A project that wants one keeps it in its own
-hooks.
+Two halves. The shape is mechanical and checked by `check-commit-message.sh`:
+a capital imperative subject, no `feat:`-style prefix, no trailing period, 60
+columns soft and 80 hard, body lines within 80, no forbidden line-openers, no
+emoji. The prose prompt is `commit-message-prompt.md`, kept verbatim in Linus
+Torvalds' uEmacs style: narrative, first person where natural, explain the why
+and the trade-offs, no marketing words, no AI attribution.
+
+The prompt is deliberately a little stricter than the hook. It asks for a
+72-column body wrap where the hook fails past 80, and for rules a script
+cannot judge -- one logical change per commit, no prefix of any kind, no
+marketing words. The hook only refuses what it can see for certain.
 
 ## Layout
 
@@ -216,6 +224,8 @@ run-coverage.sh         coverage report
 run-size.sh             size report
 build-dist.sh           release artifacts
 check-version-tag.sh    tag agrees with the crate version
+check-commit-message.sh the mechanical commit rules
+commit-message-prompt.md the default commit-message prose prompt
 config-export.sh        resolved config as CI_* variables
 deps.sh                 install the external cargo tools, build ci-tools
 config.toml             generic default policy
@@ -223,7 +233,7 @@ lib/                    shell glue: util, project, report, registry, cargo
 checks/                 the 24 checks, discovered by filename
 tools/                  ci-tools, the Rust parsing helper
 templates/              what bootstrap writes: Makefile, ci.toml, gitignore,
-                        ai-git-commit.json, github/
+                        gitattributes, github/
 MANUAL.md               what each check wants, and how to satisfy it
 ```
 

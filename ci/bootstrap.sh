@@ -33,8 +33,6 @@ What it writes, and what to do with each:
   config/ci.toml            the layers, class profiles and budgets this
                             project claims; every knob of ci/config.toml can
                             be overridden there too
-  .pi/ai-git-commit.json    the prose half of the message rules -- why the
-                            change was made -- which no script reads
   .gitignore                target/, dist/ and CI logs; written only when the
                             project has none
   .gitattributes            line-feed everywhere, so a Windows checkout checks
@@ -145,7 +143,6 @@ cd "$root"
 
 write "Makefile" "$here/templates/Makefile"
 write "config/ci.toml" "$here/templates/ci.toml"
-write ".pi/ai-git-commit.json" "$here/templates/ai-git-commit.json"
 
 if [ -e .gitignore ]; then
   echo "kept .gitignore (exists; bootstrap only writes one when absent)"
@@ -191,9 +188,10 @@ elif [ -n "$have_hooks" ] && [ "$force" = 0 ]; then
 else
   config_staged=$(mktemp "${TMPDIR:-/tmp}/pre-commit-config.XXXXXX")
   cat > "$config_staged" <<'YAML'
-# Local hooks only: lint before a commit, tests before a push. The commit
-# message is the author's own business and is not checked here; a project
-# that wants a message rule points its own hook at its own script.
+# Local hooks only: the message is checked before it exists, lint before a
+# commit, tests before a push. The message shape is ci/check-commit-message.sh
+# and is not configurable; this file is the project's now, so drop that hook or
+# point it at your own script if your rules differ.
 minimum_pre_commit_version: '3.0.0'
 fail_fast: true
 repos:
@@ -207,6 +205,12 @@ repos:
         always_run: true
         pass_filenames: false
         require_serial: true
+
+      - id: commit-message
+        name: commit message shape
+        entry: ci/check-commit-message.sh
+        language: system
+        stages: [commit-msg]
 
       # A commit may be rough; a push should be clean.
       - id: tests
@@ -305,12 +309,7 @@ What you can change from here:
                     the Makefile itself is replaced by a pull, so nothing of
                     yours belongs in it
   .github/          add jobs; a pull never touches it
-  .pi/ai-git-commit.json
-                    the prose half of the message rules: why the change was
-                    made, which the hook cannot check.  Rewrite it when this
-                    project's messages follow other rules, and edit the hook
-                    config to match
 
-Then keep working: the hooks run lint before a commit, the message checker
-before a commit is created, and the tests before a push.
+Then keep working: the hooks check the message shape and run lint before a
+commit, and the tests before a push.
 NEXT

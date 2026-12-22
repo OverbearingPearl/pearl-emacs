@@ -13,7 +13,7 @@ help:
 	@echo "make perf-check        the same measurement, failing on a budget"
 	@echo "make size              what each module costs and repeats"
 	@echo "make coverage          what the tests reach, as a report"
-	@echo "make hooks             install the commit, commit-msg and pre-push hooks"
+	@echo "make hooks             install the commit-msg, pre-commit and pre-push hooks"
 	@echo "make dist              build release artifacts from HEAD"
 	@echo "make release-check     verify the git tag matches the crate version"
 	@$(if $(HELP_EXTRA),$(MAKE) --no-print-directory $(HELP_EXTRA))
