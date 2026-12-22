@@ -60,7 +60,8 @@ ci/bootstrap.sh             # reports template drift; replaces nothing it owns
 
 `commit-msg`, `lint` and `test` are the gates a commit and a push must pass.
 `perf-check` is the strict form, run nightly where a stray red mark costs
-nobody a merge.
+nobody a merge. The hook scripts check for `pre-commit` on every run, so
+installing it after bootstrap is enough.
 
 ### What stays in the project
 

@@ -1,0 +1,5 @@
+# ci-tools is shared code: keep its formatting independent of a host project's
+# rustfmt.toml. The values are rustfmt's defaults, stated here so the suite's
+# requirement is explicit and identical in every project.
+max_width = 100
+use_small_heuristics = "Default"
