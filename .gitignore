@@ -15,7 +15,6 @@ build/
 *.profraw
 lcov.info
 
-.workbuddy/
 
 # Pearl runtime state and scratch output
 .pearl*
