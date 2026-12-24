@@ -58,9 +58,9 @@ mod text;
 pub use keymap::{help, help_zh, map, unreachable};
 pub use kill_ring::KillRing;
 use text::{
-    across_sexps, down_sexp, fills_ring, is_argument_key, is_kill, is_word, line_bounds,
-    line_column, paragraph_backward, paragraph_forward, paragraph_span, rectangle_geometry, reflow,
-    sentence_end, sentence_start, sexp_span, turn_case, up_sexp, word_end,
+    across_sexps, down_sexp, fills_ring, is_argument_key, is_kill, line_bounds, line_column,
+    paragraph_backward, paragraph_forward, paragraph_span, rectangle_geometry, reflow,
+    sentence_end, sentence_start, sexp_span, turn_case, up_sexp, word_end, word_span,
 };
 
 /// A `C-x r t` string still being typed. The rows are insertion points in
@@ -819,17 +819,9 @@ impl Emacs {
         let mut outcome = Outcome::Ignored;
         for _ in 0..times {
             let chars = buffer.chars_snapshot();
-            let mut from = buffer.caret();
-            while from < chars.len() && !is_word(chars[from]) {
-                from += 1;
-            }
-            let mut to = from;
-            while to < chars.len() && is_word(chars[to]) {
-                to += 1;
-            }
-            if from == to {
+            let Some((from, to)) = word_span(&chars, buffer.caret()) else {
                 break;
-            }
+            };
             let word: String = chars[from..to].iter().collect();
             let turned = turn_case(&word, which);
             buffer.cut(from, to);
@@ -1047,28 +1039,12 @@ impl Emacs {
 
     fn transpose_words_once(&mut self, buffer: &mut Buffer) -> bool {
         let chars = buffer.chars_snapshot();
-        let mut from = buffer.caret();
-        while from < chars.len() && !is_word(chars[from]) {
-            from += 1;
-        }
-        let mut to = from;
-        while to < chars.len() && is_word(chars[to]) {
-            to += 1;
-        }
-        if from == to {
+        let Some((from, to)) = word_span(&chars, buffer.caret()) else {
             return false;
-        }
-        let mut next_from = to;
-        while next_from < chars.len() && !is_word(chars[next_from]) {
-            next_from += 1;
-        }
-        let mut next_to = next_from;
-        while next_to < chars.len() && is_word(chars[next_to]) {
-            next_to += 1;
-        }
-        if next_from == next_to {
+        };
+        let Some((next_from, next_to)) = word_span(&chars, to) else {
             return false;
-        }
+        };
         let first: String = chars[from..to].iter().collect();
         let between: String = chars[to..next_from].iter().collect();
         let second: String = chars[next_from..next_to].iter().collect();

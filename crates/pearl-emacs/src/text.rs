@@ -318,30 +318,95 @@ pub(crate) fn paragraph_span(chars: &[char], from: usize) -> (usize, usize) {
     (start, (end + 1).min(len))
 }
 
-/// What emacs means by a word when it turns a case over: letters, digits and
-/// underscores. Punctuation is its own word, as in vim.
-pub(crate) fn is_word(c: char) -> bool {
+/// What a word is made of. This is `pearl-text`'s own classification, copied
+/// because `M-b` and `M-f` go through its buffer and `M-@`, `M-t` and the case
+/// commands have to stop where those two stop: letters, digits and `_` in a
+/// run, punctuation a word of its own, and each Han character a word of one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Space,
+    Punct,
+    /// A character of a script written without spaces: no dictionary here, so
+    /// one character is one word. Hangul is left out because Korean writes
+    /// spaces, and Thai and its family are not handled yet.
+    Han,
+    Word,
+}
+
+fn class_of(c: char) -> Class {
+    if c.is_whitespace() {
+        Class::Space
+    } else if is_han(c) {
+        Class::Han
+    } else if c.is_alphanumeric() || c == '_' {
+        Class::Word
+    } else {
+        Class::Punct
+    }
+}
+
+/// The same ranges `pearl-text` calls Han: the ideographs of Chinese and
+/// Japanese and the kana around them.
+fn is_han(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3040..=0x30FF     // hiragana and katakana
+            | 0x3400..=0x4DBF   // ideographs, extension A
+            | 0x4E00..=0x9FFF   // ideographs
+            | 0xF900..=0xFAFF   // compatibility ideographs
+            | 0x20000..=0x2A6DF // extension B
+            | 0x2A700..=0x2EBEF // extensions C through F
+            | 0x2F800..=0x2FA1F // compatibility supplement
+            | 0x30000..=0x3134F // extension G
+    )
+}
+
+/// Whether a character belongs to a word for the case commands: anything that
+/// is neither a space nor punctuation. A Han character is a word of one, so it
+/// starts its own word and takes no case from its neighbour.
+fn is_word(c: char) -> bool {
+    !matches!(class_of(c), Class::Space | Class::Punct)
+}
+
+/// The older, narrower notion: letters, digits and underscores, with
+/// punctuation standing on its own. Expression walking needs it, because a
+/// bracket is a delimiter there and not part of a word.
+fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// The end of the word at or after `from`, the way `M-@` walks: a caret
-/// inside a word goes to that word's end, one on punctuation finds the next
-/// word and goes to its end.
-pub(crate) fn word_end(chars: &[char], from: usize) -> usize {
-    let mut at = from.min(chars.len());
-    if at < chars.len() && is_word(chars[at]) {
-        while at < chars.len() && is_word(chars[at]) {
-            at += 1;
-        }
-    } else {
-        while at < chars.len() && !is_word(chars[at]) {
-            at += 1;
-        }
-        while at < chars.len() && is_word(chars[at]) {
-            at += 1;
+/// The end of the run of one class starting at `at`, a Han character standing
+/// alone. A space starts nothing, so it ends where it began.
+fn run_end(chars: &[char], at: usize) -> usize {
+    if at >= chars.len() || class_of(chars[at]) == Class::Space {
+        return at;
+    }
+    let class = class_of(chars[at]);
+    let mut to = at + 1;
+    if class != Class::Han {
+        while to < chars.len() && class_of(chars[to]) == class {
+            to += 1;
         }
     }
-    at
+    to
+}
+
+/// The word at or after `from`: the spaces are skipped, then one run of a
+/// class is taken. `None` when no word stands there.
+pub(crate) fn word_span(chars: &[char], from: usize) -> Option<(usize, usize)> {
+    let mut at = from.min(chars.len());
+    while at < chars.len() && class_of(chars[at]) == Class::Space {
+        at += 1;
+    }
+    let to = run_end(chars, at);
+    (to > at).then_some((at, to))
+}
+
+/// The end of the word at or after `from`, the way `M-@` walks: a caret
+/// inside a word goes to that word's end, one on a space finds the next word
+/// and goes to its end.
+pub(crate) fn word_end(chars: &[char], from: usize) -> usize {
+    word_span(chars, from).map_or(from.min(chars.len()), |(_, to)| to)
 }
 
 /// The balanced pair holding `from`, or the next one after it. A pair is the
@@ -400,7 +465,7 @@ pub(crate) fn across_sexps(
                 return (stack.is_empty() && !quoted).then_some(at);
             };
             let c = chars[i];
-            if word && !is_word(c) {
+            if word && !is_word_char(c) {
                 break;
             }
             at = if backward { i } else { i + 1 };
@@ -433,7 +498,7 @@ pub(crate) fn across_sexps(
                             break;
                         }
                     }
-                    _ => word = stack.is_empty() && is_word(c),
+                    _ => word = stack.is_empty() && is_word_char(c),
                 }
             }
         }
