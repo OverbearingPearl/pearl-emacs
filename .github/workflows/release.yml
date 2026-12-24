@@ -25,7 +25,7 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust
@@ -36,6 +36,8 @@ jobs:
         run: make release-check
       - name: dist
         shell: bash
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
         run: make dist
       - name: publish artifacts
         uses: actions/upload-artifact@v4
