@@ -711,6 +711,53 @@ fn given_a_word_with_no_word_after_when_meta_t_arrives_then_nothing_changes() {
 }
 
 #[rstest]
+fn given_a_hyphenated_word_when_meta_u_arrives_then_only_the_word_before_it_changes() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("one-two");
+    buffer.set_caret(0);
+    press(&mut emacs, &mut buffer, Key::ch('u').alt());
+    assert_eq!(buffer.text(), "ONE-two");
+    assert_eq!(buffer.caret(), 3);
+}
+
+#[rstest]
+fn given_chinese_words_when_meta_at_arrives_then_the_mark_matches_meta_b() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("中文 测试");
+    buffer.set_caret(3);
+    press(&mut emacs, &mut buffer, Key::ch('b').alt());
+    assert_eq!(buffer.caret(), 1, "M-b did not stop where pearl-text stops");
+    press(&mut emacs, &mut buffer, Key::ch('@').alt());
+    assert_eq!(buffer.selection(), Some((1, 2)));
+}
+
+#[rstest]
+fn given_chinese_words_when_meta_t_arrives_then_the_characters_at_the_caret_trade_places() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("中文 测试");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('t').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.text(), "文中 测试");
+    assert_eq!(buffer.caret(), 2);
+}
+
+#[rstest]
+fn given_chinese_words_when_meta_t_arrives_across_the_space_then_the_words_trade_places() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("中 文");
+    buffer.set_caret(0);
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('t').alt()),
+        Outcome::Handled
+    );
+    assert_eq!(buffer.text(), "文 中");
+    assert_eq!(buffer.caret(), 3);
+}
+
+#[rstest]
 fn given_two_lines_when_control_x_control_t_arrives_then_they_trade_places() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("first\nsecond\nthird");
