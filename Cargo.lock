@@ -82,7 +82,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "pearl-emacs"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "pearl-text",
  "rstest",
@@ -91,8 +91,8 @@ dependencies = [
 
 [[package]]
 name = "pearl-text"
-version = "0.1.6"
-source = "git+https://github.com/OverbearingPearl/pearl-text.git#3a1aa16145bad313e72d2c433aa301cbadaccbdd"
+version = "0.1.7"
+source = "git+https://github.com/OverbearingPearl/pearl-text.git#6b5e0c6f60c4d6fe6f948f59e3ed9480765bb326"
 
 [[package]]
 name = "pin-project-lite"
