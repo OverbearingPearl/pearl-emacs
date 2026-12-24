@@ -28,7 +28,9 @@ words what the live terminal cannot do.
 
 - **Built on:** [pearl-text](https://github.com/OverbearingPearl/pearl-text) —
   the buffer and key vocabulary live there.
-- **Used by:** [pearl-keys-playground](https://github.com/OverbearingPearl/pearl-keys-playground)
+- **Used by:** [pearl-input](https://github.com/OverbearingPearl/pearl-tui),
+  [pearl-ui](https://github.com/OverbearingPearl/pearl-agent),
+  [pearl-keys-playground](https://github.com/OverbearingPearl/pearl-keys-playground)
   and the editor surface in [pearl-agent](https://github.com/OverbearingPearl/pearl-agent).
 
 See [the family map](https://github.com/OverbearingPearl/pearl-agent#the-family)
