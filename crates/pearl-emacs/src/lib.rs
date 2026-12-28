@@ -10,7 +10,7 @@
 //! corners of a rectangle: `d` takes the columns, `k` kills them into the
 //! ring, and `t` writes one string on every row.
 //!
-//! `C-x (` begins a keyboard macro, `C-x )` ends it, and `C-x E` plays it
+//! `C-x (` begins a keyboard macro, `C-x )` ends it, and `C-x e` plays it
 //! back. A macro is the keys, not the commands, so it replays through the
 //! same door the hand came in by -- and a replay stops where a key produces
 //! a command meant for the host, because a macro that submits a task is a
@@ -116,7 +116,7 @@ pub struct Emacs {
     marking_words: bool,
     /// The keys typed since `C-x (`, when a macro is being recorded.
     recording: Option<Vec<Key>>,
-    /// The keys of the last finished macro, which `C-x E` plays.
+    /// The keys of the last finished macro, which `C-x e` plays.
     last: Vec<Key>,
     /// How deep a replay may nest. A macro that plays itself is a hang.
     depth: usize,
@@ -1106,12 +1106,7 @@ impl Emacs {
                 self.last = keys;
                 Outcome::Handled
             }
-            // `C-x e` hands the draft to the person's own editor: a terminal
-            // and a process belong to the host, so the key only names the
-            // verb. `C-x E` is the macro's new door, since the lowercase one
-            // is taken.
-            Code::Char('e') => Outcome::Host(Command::ExternalEditor),
-            Code::Char('E') => {
+            Code::Char('e') => {
                 let keys = self.last.clone();
                 self.replay(&keys, buffer, map)
             }
@@ -2268,8 +2263,10 @@ impl Emacs {
             // `C-l` leaves the words and the caret exactly where they are.
             // It is the host's screen that moves; this editor only names it.
             Command::Recenter => Outcome::Host(command),
-            // `C-x e` names the external editor; the host owns the terminal
-            // and the process, so the words stay put here.
+            // `M-E` names the external editor. No emacs verb lives on it --
+            // `M-e` is `forward-sentence` and `C-x e` plays a macro -- so the
+            // chord is this editor's own addition, and the host, which owns
+            // the terminal and the process, is the one that answers it.
             Command::ExternalEditor => Outcome::Host(command),
             Command::Yank | Command::YankPop => {
                 self.killing = false;

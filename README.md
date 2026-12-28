@@ -4,7 +4,7 @@ Emacs's text-editing keys as a state machine, over `pearl-text`'s buffer.
 
 Motions, kills, the mark and one undo live here; terminals and event loops
 belong to the host. `C-k` kills into a ring that `C-y` puts back, `M-y` walks
-back through kills, and `C-x (` / `C-x E` record and play a macro, and `C-x e` opens the system editor.
+back through kills, and `C-x (` / `C-x e` record and play a macro.
 
 ```sh
 make lint     # the check suite in ci/

@@ -44,6 +44,10 @@ pub fn map() -> KeyMap {
         (Key::ch('_').ctrl(), Command::Undo),
         (Key::ch('_').alt(), Command::Redo),
         (Key::ch('l').ctrl(), Command::Recenter),
+        // Outside emacs's own vocabulary: `M-e` moves a sentence and `C-x e`
+        // plays a macro, so the system editor takes a chord emacs never gave
+        // a meaning to.
+        (Key::ch('E').alt(), Command::ExternalEditor),
         (Key::escape(), Command::Cancel),
         (Key::ch('g').ctrl(), Command::Cancel),
     ] {
@@ -198,12 +202,10 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         ("C-/|C-x u", "undo"),
         ("M-_", "put back what undo took"),
+        ("C-x (|C-x )", "begin and end a keyboard macro"),
+        ("C-x e", "play the last keyboard macro"),
         (
-            "C-x (|C-x )|C-x E",
-            "begin and end a keyboard macro, and play it back",
-        ),
-        (
-            "C-x e",
+            "M-E",
             "edit the draft in the system editor; a host runs $VISUAL or $EDITOR",
         ),
         (
@@ -234,7 +236,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
 /// The same keys as [`help`], with their meanings in Chinese for a host that
 /// draws its help in that language.
 pub fn help_zh() -> Vec<(&'static str, &'static str)> {
-    let meanings: [&'static str; 45] = [
+    let meanings: [&'static str; 46] = [
         "行首和行尾",
         "前后一个字符，上下移动一行",
         "移动到本行第一个非空白",
@@ -271,7 +273,8 @@ pub fn help_zh() -> Vec<(&'static str, &'static str)> {
         "正则 query-replace：同样的两半，使用模式",
         "撤销",
         "重做撤销",
-        "开始和结束键盘宏，并回放它",
+        "开始和结束键盘宏",
+        "播放最后一次键盘宏",
         "在系统编辑器中编辑草稿；由宿主运行 $VISUAL 或 $EDITOR",
         "再次执行上次写入命令，可带自己的计数",
         "设置标记；C-u C-Space 在旧标记间回溯",
