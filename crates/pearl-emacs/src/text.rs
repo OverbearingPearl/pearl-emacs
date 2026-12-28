@@ -1,15 +1,36 @@
 //! Pure text and key helpers shared by the editor state machine.
 
 use pearl_text::{Buffer, Code, Command, Key};
+use std::sync::OnceLock;
 use unicode_width::UnicodeWidthChar;
+
+/// How wide the terminal draws an East Asian Ambiguous glyph such as `╭` and
+/// `─`. `unicode-width` counts one column; a Chinese Windows console set to
+/// ambiguous-wide draws two, and a paragraph folded by the narrow count runs
+/// past the glass. `PEARL_AMBIGUOUS_WIDTH=wide` says the console is one; any
+/// other value, or none, keeps the narrow default the host's own frame uses.
+fn ambiguous_wide() -> bool {
+    static WIDE: OnceLock<bool> = OnceLock::new();
+    *WIDE.get_or_init(|| {
+        std::env::var("PEARL_AMBIGUOUS_WIDTH")
+            .is_ok_and(|value| value.trim().eq_ignore_ascii_case("wide"))
+    })
+}
 
 /// The columns a run of characters takes on a screen. Wide glyphs -- most CJK
 /// characters among them -- cost two, and zero-width ones cost nothing.
 pub(crate) fn display_width(chars: &[char]) -> usize {
-    chars
-        .iter()
-        .map(|&c| UnicodeWidthChar::width(c).unwrap_or(0))
-        .sum()
+    if ambiguous_wide() {
+        chars
+            .iter()
+            .map(|&c| UnicodeWidthChar::width_cjk(c).unwrap_or(0))
+            .sum()
+    } else {
+        chars
+            .iter()
+            .map(|&c| UnicodeWidthChar::width(c).unwrap_or(0))
+            .sum()
+    }
 }
 
 /// Reflow a paragraph's words into lines of at most `width` columns. The
