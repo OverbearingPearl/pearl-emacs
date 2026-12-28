@@ -1110,6 +1110,10 @@ impl Emacs {
                 let keys = self.last.clone();
                 self.replay(&keys, buffer, map)
             }
+            // The system editor's door: `C-x g` is a chord emacs never gave a
+            // meaning to, and it holds no Option key, which a mac composes
+            // into an accent before the terminal ever sees a key.
+            Code::Char('g') | Code::Char('G') => Outcome::Host(Command::ExternalEditor),
             // `C-x u` is emacs's other undo door. It takes the same count
             // `C-/` does, so a hand that learned either keeps both.
             Code::Char('u') | Code::Char('U') => self.run(Command::Undo, buffer),
@@ -2263,7 +2267,7 @@ impl Emacs {
             // `C-l` leaves the words and the caret exactly where they are.
             // It is the host's screen that moves; this editor only names it.
             Command::Recenter => Outcome::Host(command),
-            // `M-E` names the external editor. No emacs verb lives on it --
+            // `C-x g` names the external editor. No emacs verb lives on it --
             // `M-e` is `forward-sentence` and `C-x e` plays a macro -- so the
             // chord is this editor's own addition, and the host, which owns
             // the terminal and the process, is the one that answers it.

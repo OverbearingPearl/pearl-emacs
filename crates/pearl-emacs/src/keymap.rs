@@ -44,10 +44,6 @@ pub fn map() -> KeyMap {
         (Key::ch('_').ctrl(), Command::Undo),
         (Key::ch('_').alt(), Command::Redo),
         (Key::ch('l').ctrl(), Command::Recenter),
-        // Outside emacs's own vocabulary: `M-e` moves a sentence and `C-x e`
-        // plays a macro, so the system editor takes a chord emacs never gave
-        // a meaning to.
-        (Key::ch('E').alt(), Command::ExternalEditor),
         (Key::escape(), Command::Cancel),
         (Key::ch('g').ctrl(), Command::Cancel),
     ] {
@@ -205,7 +201,7 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ("C-x (|C-x )", "begin and end a keyboard macro"),
         ("C-x e", "play the last keyboard macro"),
         (
-            "M-E",
+            "C-x g",
             "edit the draft in the system editor; a host runs $VISUAL or $EDITOR",
         ),
         (

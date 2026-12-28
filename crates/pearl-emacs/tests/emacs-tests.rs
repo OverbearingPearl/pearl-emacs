@@ -490,13 +490,18 @@ fn given_a_macro_that_was_recorded_when_it_is_played_then_the_words_come_again()
 }
 
 #[rstest]
-fn given_a_draft_when_alt_shift_e_arrives_then_the_host_is_asked_for_the_editor() {
+fn given_a_draft_when_c_x_g_arrives_then_the_host_is_asked_for_the_editor() {
     let mut emacs = Emacs::new();
     let mut buffer = Buffer::new("words to edit");
     assert_eq!(
-        press(&mut emacs, &mut buffer, Key::ch('E').alt()),
+        press(&mut emacs, &mut buffer, Key::ch('x').ctrl()),
+        Outcome::Handled,
+        "C-x is a prefix of its own"
+    );
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('g')),
         Outcome::Host(Command::ExternalEditor),
-        "M-E did not name the external editor"
+        "C-x g did not name the external editor"
     );
     assert_eq!(
         buffer.text(),
