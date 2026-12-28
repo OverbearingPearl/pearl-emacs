@@ -483,10 +483,27 @@ fn given_a_macro_that_was_recorded_when_it_is_played_then_the_words_come_again()
     }
     assert_eq!(buffer.text(), "one!");
 
-    for key in [Key::ch('x').ctrl(), Key::ch('e')] {
+    for key in [Key::ch('x').ctrl(), Key::ch('E')] {
         emacs.handle(key, &mut buffer, &map());
     }
-    assert_eq!(buffer.text(), "one!!", "C-x e did not play the macro back");
+    assert_eq!(buffer.text(), "one!!", "C-x E did not play the macro back");
+}
+
+#[rstest]
+fn given_a_draft_when_c_x_e_arrives_then_the_host_is_asked_for_the_editor() {
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("words to edit");
+    press(&mut emacs, &mut buffer, Key::ch('x').ctrl());
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('e')),
+        Outcome::Host(Command::ExternalEditor),
+        "C-x e did not name the external editor"
+    );
+    assert_eq!(
+        buffer.text(),
+        "words to edit",
+        "the editor changed the words instead of asking the host"
+    );
 }
 
 #[rstest]
@@ -506,7 +523,7 @@ fn given_a_macro_that_ends_in_a_host_command_when_it_is_played_then_the_macro_st
     );
     emacs.handle(Key::ch('x').ctrl(), &mut buffer, &map());
     assert_eq!(
-        emacs.handle(Key::ch('e'), &mut buffer, &map()),
+        emacs.handle(Key::ch('E'), &mut buffer, &map()),
         Outcome::Host(Command::Cancel),
         "the macro ran past a command meant for the host"
     );

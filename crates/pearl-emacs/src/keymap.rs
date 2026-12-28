@@ -198,8 +198,14 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
         ),
         ("C-/|C-x u", "undo"),
         ("M-_", "put back what undo took"),
-        ("C-x (|C-x )", "begin and end a keyboard macro"),
-        ("C-x e", "play the last keyboard macro"),
+        (
+            "C-x (|C-x )|C-x E",
+            "begin and end a keyboard macro, and play it back",
+        ),
+        (
+            "C-x e",
+            "edit the draft in the system editor; a host runs $VISUAL or $EDITOR",
+        ),
         (
             "C-x z",
             "do the last writing command again, with a number of your own",
@@ -265,8 +271,8 @@ pub fn help_zh() -> Vec<(&'static str, &'static str)> {
         "正则 query-replace：同样的两半，使用模式",
         "撤销",
         "重做撤销",
-        "开始和结束键盘宏",
-        "播放最后一次键盘宏",
+        "开始和结束键盘宏，并回放它",
+        "在系统编辑器中编辑草稿；由宿主运行 $VISUAL 或 $EDITOR",
         "再次执行上次写入命令，可带自己的计数",
         "设置标记；C-u C-Space 在旧标记间回溯",
         "标记整个草稿",

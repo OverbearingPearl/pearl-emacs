@@ -12,7 +12,8 @@ the next kill takes and keeps older marks in a ring; `C-u C-Space` walks back
 through them. A run of self-inserted characters is one undo step, and each
 other command is one too; `C-g` or `Esc` cancels a half-typed chord before it
 reaches the host. `C-/` walks the undo stack with `M-_`, `C-x (` records a keyboard
-macro that `C-x e` plays back, `C-x z` repeats the last command that wrote to
+macro that `C-x E` plays back, and `C-x e` hands the draft to the person's
+own editor, returning `Outcome::Host(Command::ExternalEditor)`: `C-x z` repeats the last command that wrote to
 the buffer, and `C-u` takes a number that repeats the next command — `C-u 3 C-d`
 deletes three characters, `C-u C-f` moves four forward. `M-<` and `M->` are the
 exception: the number is a fraction of the draft instead, so `C-u M->` stops

@@ -11,7 +11,7 @@ repository = "https://github.com/OverbearingPearl/pearl-emacs"
 authors = ["OverbearingPearl"]
 
 [workspace.dependencies]
-pearl-text = { git = "https://github.com/OverbearingPearl/pearl-text.git", version = "0.1.8" }
+pearl-text = { git = "https://github.com/OverbearingPearl/pearl-text.git", version = "0.1.8", rev = "c75ef657af5952db77effef4bada9b2e3a1bf2f4" }
 unicode-width = "0.2"
 rstest = "0.29"
 

@@ -16,7 +16,8 @@ host.
 
 `C-/` walks the undo
 stack the buffer keeps with `M-_` to put back what an undo took away,
-`C-x (` records a keyboard macro that `C-x e` plays back, `C-x z` does the
+`C-x (` records a keyboard macro that `C-x E` plays back, and `C-x e` hands
+the draft to the host's editor, `C-x z` does the
 last command that wrote to the buffer again, and `C-u` takes a number that
 repeats the next command -- `C-u 3 C-d` deletes three characters,
 `C-u C-f` moves four forward. A number before `C-x z` replaces the one the
