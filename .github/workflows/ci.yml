@@ -151,8 +151,8 @@ jobs:
         with:
           report: 'true'
 
-  # Report only: size has no budget to enforce, so the table is the whole
-  # answer. A green run means the report was produced, not that it was good.
+  # The table is the whole answer unless config/ci.toml names a ceiling; then
+  # size-check gates on it and a green run carries a verdict too.
   size:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -160,8 +160,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/size
 
-  # Report only, like size: instrumentation changes what the code does, so a
-  # suite with timing assertions can be red here and green in the test job.
+  # Like size: a report unless config/ci.toml sets [coverage] min-percent, in
+  # which case coverage-check gates on it. Instrumentation changes what the
+  # code does, so a suite with timing assertions can be red here and green in
+  # the test job.
   coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 25

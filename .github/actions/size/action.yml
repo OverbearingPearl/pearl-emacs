@@ -1,5 +1,5 @@
 name: size
-description: Produce the size report (report only, never a gate).
+description: Produce the size report, gating only when [size] names a ceiling.
 runs:
   using: composite
   steps:
@@ -9,4 +9,4 @@ runs:
       run: |
         mkdir -p build
         set -o pipefail
-        make size 2>&1 | tee -a build/size.log
+        make size-check 2>&1 | tee -a build/size.log

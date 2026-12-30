@@ -1,4 +1,4 @@
-.PHONY: lint test perf perf-check size coverage dist release-check hooks help
+.PHONY: lint test perf perf-check size size-check coverage coverage-check dist release-check hooks help
 
 # Targets this project adds, and the ones that should run with `make lint'.
 # They live outside this file so that bootstrap can replace the file without
@@ -12,7 +12,9 @@ help:
 	@echo "make perf              measure the hot paths and print the table"
 	@echo "make perf-check        the same measurement, failing on a budget"
 	@echo "make size              what each module costs and repeats"
+	@echo "make size-check        the same report, failing on a [size] ceiling"
 	@echo "make coverage          what the tests reach, as a report"
+	@echo "make coverage-check    the same report, failing under [coverage] min-percent"
 	@echo "make hooks             install the commit-msg, pre-commit and pre-push hooks"
 	@echo "make dist              build release artifacts from HEAD"
 	@echo "make release-check     verify the git tag matches the crate version"
@@ -46,11 +48,21 @@ perf-check:
 coverage:
 	@ci/run-coverage.sh
 
+# The gated form: it only fails when config/ci.toml sets [coverage]
+# min-percent, and reports otherwise.
+coverage-check:
+	@ci/run-coverage.sh --check
+
 # A number, not a fault: this prints and never fails, and the directories and
 # the run length come from the [size] table of config/ci.toml when a project
 # sets one.
 size:
 	@ci/run-size.sh
+
+# The gated form, like perf-check: it only fails when config/ci.toml names a
+# ceiling ([size] max-lines or max-large), and reports otherwise.
+size-check:
+	@ci/run-size.sh --check
 
 dist:
 	@ci/build-dist.sh
