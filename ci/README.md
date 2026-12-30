@@ -50,7 +50,7 @@ ci/bootstrap.sh             # reports template drift; replaces nothing it owns
 | --- | --- | --- |
 | `make lint` | run every check over the files its class admits | yes |
 | `make test` | `cargo test` (or `cargo nextest`) across the workspace | yes |
-| `make perf` | run criterion benches, print the timing table | no |
+| `make perf` | run criterion benches, print the timing table (`--estimates-only` reads the last run) | no |
 | `make perf-check` | the same measurement, failing on a `[perf]` budget | yes (nightly) |
 | `make size` | significant lines, large modules, copy-paste runs | no |
 | `make coverage` | `cargo llvm-cov` summary | no |
@@ -197,6 +197,15 @@ override, deep-merged on top. Keys: `msrv`, `edition`, `src-dir`, `test-dir`,
 `[layers]`, `[profiles.*]`, `[[banned]]`, `[size]`, `[coverage]`, `[perf.*]`.
 See `templates/ci.toml` for a commented starting point and `MANUAL.md` for
 what each check wants.
+
+Two merge rules are worth knowing. A `skip` list in `[size]` extends the
+suite's own list rather than replacing it, so a project adds a filter without
+losing the suite's block-comment patterns; every other list is replaced whole.
+`[[banned]]` carries a `dbg!` pattern by default -- a consumer that writes its
+own `[[banned]]` table replaces that one, and should repeat it to keep it.
+`[perf.<name>]` takes `max`, `min` and a `metric` (`mean`, the default, or
+`p99` for a `harness = false` bench that writes its own estimate); `make
+perf-check` reads the field either way and the key says what the ceiling caps.
 
 ## Commit messages
 

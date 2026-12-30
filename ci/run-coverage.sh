@@ -13,5 +13,6 @@ if ! ci_have cargo-llvm-cov; then
     exit 0
 fi
 
-DIRS="$("$HERE/tools/target/debug/ci-tools" config get --root "$ROOT" --suite "$HERE" coverage-dirs 2>/dev/null || echo crates)"
+TOOLS="$(ci_tools_bin "$HERE")" || ci_die "could not build ci-tools"
+DIRS="$("$TOOLS" config get --root "$ROOT" --suite "$HERE" coverage-dirs 2>/dev/null || echo crates)"
 exec cargo llvm-cov --workspace --manifest-path "$ROOT/Cargo.toml" --summary-only

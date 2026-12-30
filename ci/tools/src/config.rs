@@ -62,6 +62,16 @@ pub struct Layers {
 pub struct Budget {
     pub max: Option<f64>,
     pub min: Option<f64>,
+    /// What the number `run-perf.sh` reads from `estimates.json` measures:
+    /// `mean` (criterion's own, the default) or `p99` (a `harness = false`
+    /// bench that writes its own estimate into the same field). The reader is
+    /// the same field either way; the key says what the ceiling caps.
+    #[serde(default = "mean_metric")]
+    pub metric: String,
+}
+
+fn mean_metric() -> String {
+    "mean".into()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -229,10 +239,28 @@ impl Config {
 }
 
 /// Recursively overlay `over` onto `base`; tables merge, everything else wins.
+///
+/// One exception: a list named `skip` (the `[size]` table's line filter)
+/// extends the suite's list rather than replacing it. A project that writes
+/// `skip = ["^//"]` means to add its own filter, not to start counting every
+/// `/* ... */` line the suite had been skipping -- and it cannot see that it
+/// dropped a rule it never wrote.
 fn merge(base: &mut toml::Value, over: toml::Value) {
     match (base, over) {
         (toml::Value::Table(b), toml::Value::Table(o)) => {
             for (k, v) in o {
+                if k == "skip" {
+                    if let (Some(toml::Value::Array(items)), toml::Value::Array(extra)) =
+                        (b.get_mut(&k), &v)
+                    {
+                        for item in extra {
+                            if !items.contains(item) {
+                                items.push(item.clone());
+                            }
+                        }
+                        continue;
+                    }
+                }
                 merge(
                     b.entry(k)
                         .or_insert(toml::Value::Table(toml::map::Map::new())),
@@ -260,9 +288,10 @@ pub fn cli(cfg: &Config, args: &[String]) -> Result<()> {
                     bail!("unknown perf budget: {name}");
                 };
                 println!(
-                    "max={} min={}",
+                    "max={} min={} metric={}",
                     b.max.map(|v| v.to_string()).unwrap_or_default(),
-                    b.min.map(|v| v.to_string()).unwrap_or_default()
+                    b.min.map(|v| v.to_string()).unwrap_or_default(),
+                    b.metric
                 );
                 return Ok(());
             }
@@ -280,6 +309,7 @@ pub fn cli(cfg: &Config, args: &[String]) -> Result<()> {
                 "comment-width",
                 "crate-prefix",
                 "main-crate",
+                "size-skip",
             ] {
                 let name = format!("CI_{}", key.to_uppercase().replace('-', "_"));
                 println!("{name}={}", shell_quote(&scalar(cfg, key)?));
@@ -302,10 +332,44 @@ fn scalar(cfg: &Config, key: &str) -> Result<String> {
         "crate-prefix" => cfg.crate_prefix.clone(),
         "main-crate" => cfg.main_crate.clone(),
         "coverage-dirs" => cfg.coverage.directories.join(" "),
+        "size-skip" => cfg.size.skip.join(" "),
         other => bail!("unknown config key: {other}"),
     })
 }
 
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skip_extends_instead_of_replacing() {
+        let mut base: toml::Value = "skip = [\"^//\", \"^/\\\\*\"]".parse().unwrap();
+        let over: toml::Value = "skip = [\"^//\", \"^use \"]".parse().unwrap();
+        merge(&mut base, over);
+        let list = base.get("skip").unwrap().as_array().unwrap();
+        let items: Vec<&str> = list.iter().map(|v| v.as_str().unwrap()).collect();
+        assert_eq!(items, vec!["^//", "^/\\*", "^use "]);
+    }
+
+    #[test]
+    fn other_arrays_still_win() {
+        let mut base: toml::Value = "directories = [\"crates\"]".parse().unwrap();
+        let over: toml::Value = "directories = [\"src\"]".parse().unwrap();
+        merge(&mut base, over);
+        let list = base.get("directories").unwrap().as_array().unwrap();
+        assert_eq!(list[0].as_str().unwrap(), "src");
+        assert_eq!(list.len(), 1);
+    }
+
+    #[test]
+    fn a_budget_takes_its_metric() {
+        let cfg: Config =
+            toml::from_str("[perf.x]\nmax = 1.0\nmetric = \"p99\"\n[perf.y]\nmax = 2.0\n").unwrap();
+        assert_eq!(cfg.perf["x"].metric, "p99");
+        assert_eq!(cfg.perf["y"].metric, "mean");
+    }
 }
