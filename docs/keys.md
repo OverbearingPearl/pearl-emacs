@@ -11,7 +11,7 @@ kill join the one before it. `C-Space` plants a mark
 the next kill takes and keeps older marks in a ring; `C-u C-Space` walks back
 through them. A run of self-inserted characters is one undo step, and each
 other command is one too; `C-g` or `Esc` cancels a half-typed chord before it
-reaches the host. `C-/` walks the undo stack with `M-_`, `C-x (` records a keyboard
+reaches the host. `C-/` walks the undo stack with `C-M-_` (GNU emacs's `undo-redo`), `C-x (` records a keyboard
 macro that `C-x e` plays back, `C-x z` repeats the last command that wrote to
 the buffer, and `C-u` takes a number that repeats the next command — `C-u 3 C-d`
 deletes three characters, `C-u C-f` moves four forward. `C-x g` is the editor's

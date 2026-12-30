@@ -153,3 +153,11 @@ fn emacs_oracle_lines_and_join() {
     oracle("one\n  two", 6, "M-^");
     oracle("one\ntwo\n", 0, "C-x C-t");
 }
+
+#[test]
+fn emacs_oracle_undo_and_redo() {
+    // GNU emacs puts redo (undo-redo) on C-M-_, not M-_.
+    oracle("one two", 4, "C-k C-/");
+    oracle("one two", 4, "C-k C-/ C-M-_");
+    oracle("one two", 4, "C-k C-x u C-M-_");
+}

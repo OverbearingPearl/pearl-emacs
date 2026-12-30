@@ -457,7 +457,7 @@ fn given_a_kill_that_was_taken_back_when_it_is_put_forward_again_then_the_words_
     press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
     assert_eq!(buffer.text(), "keep\ntake", "the undo did not take it back");
     assert_eq!(
-        press(&mut emacs, &mut buffer, Key::ch('_').alt()),
+        press(&mut emacs, &mut buffer, Key::ch('_').ctrl().alt()),
         Outcome::Handled
     );
     assert_eq!(
@@ -465,6 +465,22 @@ fn given_a_kill_that_was_taken_back_when_it_is_put_forward_again_then_the_words_
         "keep\n",
         "putting the kill forward again did nothing"
     );
+}
+
+#[rstest]
+fn given_a_kill_that_was_taken_back_when_meta_underscore_arrives_then_the_words_stay_away() {
+    // GNU emacs leaves M-_ unbound; only C-M-_ is undo-redo.
+    let mut emacs = Emacs::new();
+    let mut buffer = Buffer::new("keep\ntake");
+    buffer.set_caret(5);
+    press(&mut emacs, &mut buffer, Key::ch('k').ctrl());
+    press(&mut emacs, &mut buffer, Key::ch('/').ctrl());
+    assert_eq!(buffer.text(), "keep\ntake", "the undo did not take it back");
+    assert_eq!(
+        press(&mut emacs, &mut buffer, Key::ch('_').alt()),
+        Outcome::Ignored
+    );
+    assert_eq!(buffer.text(), "keep\ntake", "M-_ is not emacs's redo key");
 }
 
 #[rstest]

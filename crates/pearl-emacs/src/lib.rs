@@ -5,7 +5,7 @@
 //! the mark, and one undo. What it is, is complete about the difference
 //! between an editor and a text field: `C-k` kills into a ring the same
 //! editor puts back with `C-y`, `C-Space` plants a mark the next kill takes,
-//! and `C-/` walks the undo stack the buffer keeps, with `M-_` to put back
+//! and `C-/` walks the undo stack the buffer keeps, with `C-M-_` to put back
 //! what an undo took away. `C-x r` reads the mark and the caret as the two
 //! corners of a rectangle: `d` takes the columns, `k` kills them into the
 //! ring, and `t` writes one string on every row.

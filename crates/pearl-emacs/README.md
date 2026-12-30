@@ -15,7 +15,7 @@ is one too; `C-g` or `Esc` cancels a half-typed chord before it reaches the
 host.
 
 `C-/` walks the undo
-stack the buffer keeps with `M-_` to put back what an undo took away,
+stack the buffer keeps with `C-M-_` to put back what an undo took away,
 `C-x (` records a keyboard macro that `C-x e` plays back, `C-x z` does the
 last command that wrote to the buffer again, and `C-u` takes a number that
 repeats the next command -- `C-u 3 C-d` deletes three characters,

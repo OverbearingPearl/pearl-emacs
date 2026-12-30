@@ -42,7 +42,8 @@ pub fn map() -> KeyMap {
         (Key::ch(' ').ctrl(), Command::Mark),
         (Key::ch('/').ctrl(), Command::Undo),
         (Key::ch('_').ctrl(), Command::Undo),
-        (Key::ch('_').alt(), Command::Redo),
+        // GNU emacs binds redo (undo-redo) to C-M-_ and leaves M-_ free.
+        (Key::ch('_').ctrl().alt(), Command::Redo),
         (Key::ch('l').ctrl(), Command::Recenter),
         (Key::escape(), Command::Cancel),
         (Key::ch('g').ctrl(), Command::Cancel),
@@ -196,8 +197,8 @@ pub fn help() -> Vec<(&'static str, &'static str)> {
             "C-M-%",
             "regexp query-replace: the same two halves, with a pattern",
         ),
-        ("C-/|C-x u", "undo"),
-        ("M-_", "put back what undo took"),
+        ("C-/|C-_|C-x u", "undo"),
+        ("C-M-_", "put back what undo took (undo-redo)"),
         ("C-x (|C-x )", "begin and end a keyboard macro"),
         ("C-x e", "play the last keyboard macro"),
         (
