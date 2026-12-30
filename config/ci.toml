@@ -5,6 +5,8 @@
 # ci/config.toml, so anything set here wins. Delete a key to take the default
 # back. Nothing here has to be set to start.
 
+msrv = "1.101"
+
 # The Rust floor belongs to the suite, not to this file: a crate that declares
 # an older rust-version than the suite runs on fails the check rather than
 # lowering the floor.

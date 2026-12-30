@@ -3,15 +3,15 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.11"
+version = "0.2.12"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.101"
 license = "MIT"
 repository = "https://github.com/OverbearingPearl/pearl-emacs"
 authors = ["OverbearingPearl"]
 
 [workspace.dependencies]
-pearl-text = { git = "https://github.com/OverbearingPearl/pearl-text.git", version = "0.1.8", rev = "c75ef657af5952db77effef4bada9b2e3a1bf2f4" }
+pearl-text = { git = "https://github.com/OverbearingPearl/pearl-text.git", version = "0.1.9", rev = "2caefa8c95c5af1677187416fb6285190023f8ed" }
 unicode-width = "0.2"
 rstest = "0.29"
 
