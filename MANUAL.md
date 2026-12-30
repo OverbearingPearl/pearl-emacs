@@ -175,7 +175,16 @@ manifest it cannot read — is an ERROR of its own rather than a silent pass.
 ## The reports (not checks)
 
 `make size`, `make coverage` and `make perf` print and never fail. `make
-perf-check` is the gated form, run nightly. `make release-check` fails when the
+perf-check` is the gated form, run nightly. `ci/run-perf.sh --estimates-only`
+skips the bench run and reads the estimates already in `target/criterion`, for
+a lint-time check that wants the last measurement rather than a new one.
+
+A `[perf.<name>]` budget's `metric` (`mean` by default, or `p99`) names what
+the number is; the reader is `estimates.json`'s `mean.point_estimate` either
+way, because a `harness = false` bench writes its own estimate into that same
+field. The `policy` check reports a `metric` other than those two, a budget
+with neither `max` nor `min`, one whose `min` is above its `max`, and a
+`[size] skip` pattern that does not compile. `make release-check` fails when the
 tag and the declared crate version disagree. These are gates and reports about
 the whole workspace, not per-file findings, so they live outside `checks/`.
 

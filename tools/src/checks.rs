@@ -646,6 +646,44 @@ fn policy(cfg: &Config, root: &Path) -> Vec<Finding> {
             ));
         }
     }
+    for (name, b) in &cfg.perf {
+        if !matches!(b.metric.as_str(), "mean" | "p99") {
+            out.push(Finding::error(
+                "policy",
+                "config/ci.toml",
+                1,
+                format!("[perf.{name}] metric `{}` is not `mean` or `p99`", b.metric),
+            ));
+        }
+        if b.max.is_none() && b.min.is_none() {
+            out.push(Finding::error(
+                "policy",
+                "config/ci.toml",
+                1,
+                format!("[perf.{name}] sets neither `max` nor `min`"),
+            ));
+        }
+        if let (Some(max), Some(min)) = (b.max, b.min) {
+            if min > max {
+                out.push(Finding::error(
+                    "policy",
+                    "config/ci.toml",
+                    1,
+                    format!("[perf.{name}] min {min} is above max {max}"),
+                ));
+            }
+        }
+    }
+    for pattern in &cfg.size.skip {
+        if Regex::new(pattern).is_err() {
+            out.push(Finding::error(
+                "policy",
+                "config/ci.toml",
+                1,
+                format!("[size] skip pattern does not compile: {pattern}"),
+            ));
+        }
+    }
     out
 }
 

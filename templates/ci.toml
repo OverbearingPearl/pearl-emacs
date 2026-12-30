@@ -39,18 +39,24 @@
 # class with a profile of its own.
 
 # Banned constructs: a regex and the suggestion shown when it matches. The
-# vendor class is exempt.
+# vendor class is exempt. `dbg!` is banned by default; a `[[banned]]` table
+# written here replaces that list, so repeat the pattern to keep it.
 # [[banned]]
 # pattern = "\\bdbg!\\s*\\("
 # suggestion = "remove the dbg! macro before committing"
 
 # Performance budgets, read by `make perf-check' (the nightly gate). The name
-# is the criterion bench name; max/min are in nanoseconds.
+# is the criterion bench name; max/min are in nanoseconds. `metric' says what
+# the number is -- `mean' (criterion's own, the default) or `p99' for a
+# `harness = false' bench that writes the p99 into estimates.json itself.
 # [perf.queue-dispatch]
 # max = 5000.0
+# metric = "mean"
 
 # Where `make size' looks, and how long a run of lines has to be before it is
-# worth calling copy-paste.
+# worth calling copy-paste. `skip' extends the suite's own list rather than
+# replacing it: the suite skips `^//', `^/\*', `^\*', `^use ' and `^#\[', and a
+# list written here adds to those.
 # [size]
 # directories = ["crates"]
 # window = 4

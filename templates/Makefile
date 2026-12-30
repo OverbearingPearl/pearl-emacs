@@ -18,11 +18,15 @@ help:
 	@echo "make release-check     verify the git tag matches the crate version"
 	@$(if $(HELP_EXTRA),$(MAKE) --no-print-directory $(HELP_EXTRA))
 
+# Git sets GIT_DIR and GIT_WORK_TREE for hooks. A test or a check that builds a
+# throwaway repository must not inherit either: `git -C elsewhere` still
+# writes into the hook's repository when GIT_DIR is exported. The checks only
+# need the working tree, which they discover on their own.
 lint:
-	@ci/run-checks.sh
+	@env -u GIT_DIR -u GIT_WORK_TREE ci/run-checks.sh
 
 test:
-	@ci/run-tests.sh
+	@env -u GIT_DIR -u GIT_WORK_TREE ci/run-tests.sh
 
 hooks:
 	@ci/install-hooks.sh

@@ -59,12 +59,15 @@ may-require = ["vendor"]
 commentary-min = 0
 commentary-max = 0
 
-# Banned constructs: a regex and the suggestion shown when it matches.
-# Empty by default; a consumer adds its own (e.g. dbg!, or unwrap in business
-# code). The vendor class is exempt.
-# [[banned]]
-# pattern = "\\bdbg!\\s*\\("
-# suggestion = "remove the dbg! macro before committing"
+# Banned constructs: a regex and the suggestion shown when it matches. The
+# vendor class is exempt. `dbg!` is banned by default: a stray debug macro is
+# something to remove before committing, not a style choice, and every
+# consumer in the family had been copying the same two lines to say so. A
+# consumer that sets its own `[[banned]]` table replaces this list; repeat a
+# pattern it still wants.
+[[banned]]
+pattern = "\\bdbg!\\s*\\("
+suggestion = "remove the dbg! macro before committing"
 
 [size]
 directories = ["crates"]
