@@ -684,6 +684,16 @@ fn policy(cfg: &Config, root: &Path) -> Vec<Finding> {
             ));
         }
     }
+    if let Some(min) = cfg.coverage.min_percent {
+        if !(0.0..=100.0).contains(&min) {
+            out.push(Finding::error(
+                "policy",
+                "config/ci.toml",
+                1,
+                format!("[coverage] min-percent {min} is not between 0 and 100"),
+            ));
+        }
+    }
     out
 }
 

@@ -1,9 +1,11 @@
-//! `make size`: a report, never a gate.
+//! `make size`: a report; `make size-check` the same numbers as a gate.
 //!
 //! It reads the tree the way the policy's `:size` table says, names modules
 //! past the large threshold, and finds runs of consecutive significant lines
-//! shared between files -- the shape of copy-paste. It prints and exits zero;
-//! a number here is information, not a verdict.
+//! shared between files -- the shape of copy-paste. With `--check` it also
+//! fails when the total clears `[size] max-lines` or when more modules reach
+//! `large` than `[size] max-large` allows. Without a ceiling there is nothing
+//! to fail: a number is information, not a verdict.
 
 use crate::config::Config;
 use crate::files::tracked;
@@ -12,7 +14,8 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::path::Path;
 
-pub fn cli(cfg: &Config, root: &Path, _args: &[String]) -> Result<()> {
+pub fn cli(cfg: &Config, root: &Path, args: &[String]) -> Result<()> {
+    let check = args.iter().any(|a| a == "--check");
     let all = tracked(root)?;
     let skip: Vec<Regex> = cfg
         .size
@@ -48,7 +51,7 @@ pub fn cli(cfg: &Config, root: &Path, _args: &[String]) -> Result<()> {
     }
 
     let total: usize = files.iter().map(|(_, s)| s.len()).sum();
-    println!("size report (significant lines, report-only)");
+    println!("size report (significant lines)");
     println!("  files: {}   significant lines: {total}", files.len());
     println!();
 
@@ -105,6 +108,28 @@ pub fn cli(cfg: &Config, root: &Path, _args: &[String]) -> Result<()> {
             if shown >= cfg.size.shown {
                 break;
             }
+        }
+    }
+
+    if check {
+        let mut fail = false;
+        if let Some(max_lines) = cfg.size.max_lines {
+            if total > max_lines {
+                println!("FAILED: {total} significant lines exceeds max-lines {max_lines}");
+                fail = true;
+            }
+        }
+        if let Some(max_large) = cfg.size.max_large {
+            if large.len() > max_large {
+                println!(
+                    "FAILED: {} large modules exceeds max-large {max_large}",
+                    large.len()
+                );
+                fail = true;
+            }
+        }
+        if fail {
+            anyhow::bail!("size budget exceeded");
         }
     }
     Ok(())

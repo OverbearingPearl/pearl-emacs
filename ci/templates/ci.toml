@@ -57,13 +57,20 @@
 # worth calling copy-paste. `skip' extends the suite's own list rather than
 # replacing it: the suite skips `^//', `^/\*', `^\*', `^use ' and `^#\[', and a
 # list written here adds to those.
+# `make size-check' fails when the report clears a ceiling: `max-lines' on the
+# total, `max-large' on how many modules reach `large'. Either absent means
+# that part is not a gate.
 # [size]
 # directories = ["crates"]
 # window = 4
 # large = 300
 # shown = 20
 # skip = ["^//", "^use ", "^#\\["]
+# max-lines = 12000
+# max-large = 5
 
-# Coverage instruments the same source set by default.
+# Coverage instruments the same source set by default. `make coverage-check'
+# fails when the line coverage falls below `min-percent'; absent, it reports.
 # [coverage]
 # directories = ["crates"]
+# min-percent = 70.0

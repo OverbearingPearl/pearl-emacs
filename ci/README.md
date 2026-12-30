@@ -53,7 +53,9 @@ ci/bootstrap.sh             # reports template drift; replaces nothing it owns
 | `make perf` | run criterion benches, print the timing table (`--estimates-only` reads the last run) | no |
 | `make perf-check` | the same measurement, failing on a `[perf]` budget | yes (nightly) |
 | `make size` | significant lines, large modules, copy-paste runs | no |
+| `make size-check` | the same report, failing on a `[size]` ceiling | yes (when set) |
 | `make coverage` | `cargo llvm-cov` summary | no |
+| `make coverage-check` | the same report, failing under `[coverage]` min-percent | yes (when set) |
 | `make dist` | build release binaries / package crates into `dist/` | no |
 | `make release-check` | the git tag must match the declared crate version | yes |
 | `make hooks` | install the commit-msg, pre-commit and pre-push hooks | — |
@@ -109,7 +111,9 @@ answer rather than a failure, so the nextest path passes it. The plain
 stops at the first red suite hides the rest, and every hidden failure costs
 another whole run to discover.
 `size` and `coverage` are reports: a number is information, not a verdict, and
-an empty report is a failure of the tool, not of the code.
+an empty report is a failure of the tool, not of the code. A project that wants
+a ceiling sets `[size] max-lines` / `max-large` or `[coverage] min-percent` and
+runs the `-check` form, which is a gate only when a ceiling is named.
 
 `msrv` is the one job that installs an older compiler: it reads the floor out
 of the suite's `config.toml` through `config-export.sh`, installs that
@@ -203,6 +207,8 @@ suite's own list rather than replacing it, so a project adds a filter without
 losing the suite's block-comment patterns; every other list is replaced whole.
 `[[banned]]` carries a `dbg!` pattern by default -- a consumer that writes its
 own `[[banned]]` table replaces that one, and should repeat it to keep it.
+`[size]` also takes `max-lines` and `max-large`, and `[coverage]` a
+`min-percent`; each is a ceiling for the `-check` target and absent by default.
 `[perf.<name>]` takes `max`, `min` and a `metric` (`mean`, the default, or
 `p99` for a `harness = false` bench that writes its own estimate); `make
 perf-check` reads the field either way and the key says what the ceiling caps.
@@ -230,8 +236,9 @@ run-checks.sh           the lint orchestrator and the generated table
 run-tests.sh            the test gate
 test-shards.sh          the per-member test matrix for a slow platform
 run-perf.sh             criterion budgets (report and gate)
-run-coverage.sh         coverage report
-run-size.sh             size report
+run-coverage.sh         coverage report (--check gates on [coverage] min-percent)
+run-size.sh             size report (--check gates on [size] ceilings)
+adr.sh                  issue and index docs/decisions records
 build-dist.sh           release artifacts
 check-version-tag.sh    tag agrees with the crate version
 check-commit-message.sh the mechanical commit rules
