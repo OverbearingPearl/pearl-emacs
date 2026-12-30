@@ -87,6 +87,13 @@ pub struct SizeCfg {
     pub shown: usize,
     #[serde(default)]
     pub skip: Vec<String>,
+    /// A ceiling on the significant lines the whole report counts, for
+    /// `make size-check`. Absent means the report is not a gate.
+    #[serde(default)]
+    pub max_lines: Option<usize>,
+    /// A ceiling on how many modules may reach `large`, for `make size-check`.
+    #[serde(default)]
+    pub max_large: Option<usize>,
 }
 
 fn size_dirs() -> Vec<String> {
@@ -113,6 +120,10 @@ impl Default for SizeCfg {
 pub struct CoverageCfg {
     #[serde(default = "size_dirs")]
     pub directories: Vec<String>,
+    /// A floor on the line coverage percentage, for `make coverage-check`.
+    /// Absent means the report is not a gate.
+    #[serde(default)]
+    pub min_percent: Option<f64>,
 }
 
 impl Default for CoverageCfg {
@@ -332,6 +343,21 @@ fn scalar(cfg: &Config, key: &str) -> Result<String> {
         "crate-prefix" => cfg.crate_prefix.clone(),
         "main-crate" => cfg.main_crate.clone(),
         "coverage-dirs" => cfg.coverage.directories.join(" "),
+        "coverage-min" => cfg
+            .coverage
+            .min_percent
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+        "size-max-lines" => cfg
+            .size
+            .max_lines
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+        "size-max-large" => cfg
+            .size
+            .max_large
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
         "size-skip" => cfg.size.skip.join(" "),
         other => bail!("unknown config key: {other}"),
     })
@@ -363,6 +389,20 @@ mod tests {
         let list = base.get("directories").unwrap().as_array().unwrap();
         assert_eq!(list[0].as_str().unwrap(), "src");
         assert_eq!(list.len(), 1);
+    }
+
+    #[test]
+    fn size_and_coverage_budgets_are_optional() {
+        let cfg: Config = toml::from_str(
+            "[size]\nmax-lines = 900\nmax-large = 3\n[coverage]\nmin-percent = 72.5\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.size.max_lines, Some(900));
+        assert_eq!(cfg.size.max_large, Some(3));
+        assert_eq!(cfg.coverage.min_percent, Some(72.5));
+        let bare: Config = toml::from_str("").unwrap();
+        assert_eq!(bare.size.max_lines, None);
+        assert_eq!(bare.coverage.min_percent, None);
     }
 
     #[test]

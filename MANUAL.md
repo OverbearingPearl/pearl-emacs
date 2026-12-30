@@ -175,7 +175,9 @@ manifest it cannot read — is an ERROR of its own rather than a silent pass.
 ## The reports (not checks)
 
 `make size`, `make coverage` and `make perf` print and never fail. `make
-perf-check` is the gated form, run nightly. `ci/run-perf.sh --estimates-only`
+perf-check`, `make size-check` and `make coverage-check` are the gated forms;
+a ceiling absent from `config/ci.toml` (`[size] max-lines`/`max-large`,
+`[coverage] min-percent`) means that gate has nothing to fail on. `ci/run-perf.sh --estimates-only`
 skips the bench run and reads the estimates already in `target/criterion`, for
 a lint-time check that wants the last measurement rather than a new one.
 
@@ -218,6 +220,15 @@ failed request is still a red job. The action takes an optional explicit
 `crates` input, so a caller can ask about a fixed set without touching the
 project config. No workflow in the suite calls it yet; it is the shared
 probe that a publish-notification workflow can build on.
+
+## Decision records
+
+`docs/decisions/NNNN-*.md` are issued and indexed by `ci/adr.sh`: `new [-s N]
+"Title"` takes the next number from `.adr-sequence.lock` and writes the Nygard
+skeleton `20-adr-format` checks, `list` (the default) rebuilds `decisions.md`
+from the records. `superseded/` holds records that no longer apply and their
+numbers are never handed out again. The script only needs a git repository to
+find its root and works the same in every project that pulls the suite.
 
 ## Adding a check
 

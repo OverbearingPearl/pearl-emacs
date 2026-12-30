@@ -1,5 +1,5 @@
 name: coverage
-description: Produce the coverage report (report only, never a gate).
+description: Produce the coverage report, gating only when [coverage] min-percent is set.
 runs:
   using: composite
   steps:
@@ -12,4 +12,4 @@ runs:
       run: |
         mkdir -p build
         set -o pipefail
-        make coverage 2>&1 | tee -a build/coverage.log
+        make coverage-check 2>&1 | tee -a build/coverage.log
