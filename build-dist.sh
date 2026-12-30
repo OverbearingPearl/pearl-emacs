@@ -12,8 +12,20 @@ mkdir -p "$DIST"
 # Release binaries, when the workspace builds any. A portable loop, not
 # `find -perm`: BSD and GNU disagree on the syntax, and Windows binaries carry
 # a .exe suffix. Copy regular executable files, skipping build byproducts.
-cargo build --workspace --release --manifest-path "$ROOT/Cargo.toml"
-for bin in "$ROOT"/target/release/*; do
+# `--bins` is a no-op for a library workspace, so packaging its crates does
+# not pay for a release build of libraries nobody runs. The target comes from
+# CARGO_BUILD_TARGET when a runner builds another architecture than its own,
+# and the binaries then sit in that target's directory.
+TARGET="${CARGO_BUILD_TARGET:-}"
+if [ -n "$TARGET" ]; then
+    cargo build --workspace --release --bins --manifest-path "$ROOT/Cargo.toml" \
+        --target "$TARGET"
+    BIN_DIR="$ROOT/target/$TARGET/release"
+else
+    cargo build --workspace --release --bins --manifest-path "$ROOT/Cargo.toml"
+    BIN_DIR="$ROOT/target/release"
+fi
+for bin in "$BIN_DIR"/*; do
     [ -f "$bin" ] && [ -x "$bin" ] || continue
     case "$bin" in
         *.d|*.so|*.dylib|*.dll|*.lib|*.exp|*.pdb|*.rlib) continue ;;
